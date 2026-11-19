@@ -1,0 +1,363 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Create the Flutter desktop application structure and configure supported Windows, macOS, and Linux runners": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091513497
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091521041
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091749639
+      }
+    ],
+    "1.2 Configure the application root with exactly one Riverpod state-management solution": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091513623
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091757045
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091866198
+      }
+    ],
+    "2.1 Define immutable domain models and sendable worker protocol DTOs": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091513713
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091874408
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795092430922
+      }
+    ],
+    "2.2 Implement host-compatible path policy and selected-location admission/removal reducers": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091513791
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795092437613
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795092623937
+      }
+    ],
+    "2.3 Implement pure query validation, matching, deterministic ranking, and page calculation": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091513843
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795092631174
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795092863387
+      }
+    ],
+    "3. Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091513915
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795092869563
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795092927924
+      }
+    ],
+    "4.1 Implement the long-lived worker isolate bootstrap, versioned ports, lifecycle commands, and stale-event identifiers": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091513956
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795092934625
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093227175
+      }
+    ],
+    "4.2 Implement recursive metadata-only traversal and root-partition reconciliation inside the worker": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091513992
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093234081
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093432518
+      }
+    ],
+    "4.3 Implement worker-side search evaluation, ordering, and page metadata": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091514041
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093439035
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093533649
+      }
+    ],
+    "5. Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091514091
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093542437
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093606717
+      }
+    ],
+    "6.1 Implement the native location service and mounted-root chooser adapters": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091514141
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093615482
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093927824
+      }
+    ],
+    "6.2 Implement platform-safe file-action and clipboard adapters": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091514186
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093615551
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093927926
+      }
+    ],
+    "6.3 Implement `AppController` worker lifecycle, index state, and non-destructive errors": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091514226
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093941734
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795094226300
+      }
+    ],
+    "6.4 Implement query debounce, request generation guards, result selection, page selection, and action dispatch in `AppController`": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091514274
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795094239037
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795094539389
+      }
+    ],
+    "7. Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091514323
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795094549006
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795094693546
+      }
+    ],
+    "8.1 Implement the application shell, focused header, status/footer, and locale-aware result formatting": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091514360
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795094701801
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795094950015
+      }
+    ],
+    "8.2 Implement the virtualized result table and page controls": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091514409
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795094961314
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795095131933
+      }
+    ],
+    "8.3 Implement keyboard, pointer, focus, and context-menu interactions": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091514457
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795095142151
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795095468852
+      }
+    ],
+    "10. Final checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091514505
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795095477306
+      },
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795095542105
+      }
+    ],
+    "1. Establish the Flutter desktop project and dependency boundary": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795091866258
+      }
+    ],
+    "2. Implement portable domain, path, matching, and pagination logic": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795092863435
+      }
+    ],
+    "4. Implement the isolate-owned metadata index and search protocol": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795093533719
+      }
+    ],
+    "6. Implement Riverpod orchestration and native desktop adapters": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795094539448
+      }
+    ],
+    "8. Build and wire the compact desktop search interface": [
+      {
+        "executionId": "c4726bdb-a977-4fad-987d-f52f970bd020",
+        "chatSessionId": "sess_67b8cb64-4540-4304-b489-f424bc7b8f86",
+        "timestamp": 1795095468921
+      }
+    ]
+  }
+}

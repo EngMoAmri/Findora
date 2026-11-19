@@ -1,0 +1,533 @@
+import 'dart:async';
+
+import 'package:findora/app/app_controller.dart';
+import 'package:findora/app/providers.dart';
+import 'package:findora/core/models/domain_models.dart';
+import 'package:findora/core/protocol/worker_protocol.dart';
+import 'package:findora/core/services/application_services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('AppController', () {
+    test(
+      'accepts only the active index snapshot and retains access failures',
+      () async {
+        final worker = _FakeWorker();
+        final container = _container(
+          worker: worker,
+          locationService: _FakeLocationService(
+            choice: const LocationChoice.directory('/documents'),
+          ),
+        );
+        addTearDown(container.dispose);
+        final controller = container.read(appControllerProvider.notifier);
+        await Future<void>.delayed(Duration.zero);
+
+        await controller.selectLocations();
+        await controller.reindex();
+        expect(worker.commands.single, isA<StartIndexCommand>());
+
+        worker.emit(
+          const IndexProgressEvent(
+            runId: 1,
+            completedRoots: 1,
+            totalRoots: 1,
+            entriesExamined: 4,
+            recordsCreated: 1,
+          ),
+        );
+        final record = _record('/documents/report.txt');
+        worker.emit(
+          IndexCompletedEvent(
+            runId: 1,
+            partitions: <String, RootIndexPartition>{
+              '/documents': RootIndexPartition(
+                rootPath: '/documents',
+                recordsByAbsolutePath: <String, FileRecord>{record.id: record},
+              ),
+            },
+            accessFailures: <AccessFailure>[
+              AccessFailure(
+                path: '/documents/private',
+                message: 'Unable to read filesystem metadata at this path.',
+                runId: 1,
+              ),
+            ],
+            elapsedMs: 12,
+          ),
+        );
+
+        expect(container.read(appControllerProvider).fileRecordCount, 1);
+        expect(
+          container.read(appControllerProvider).indexState.status,
+          IndexStatus.completedWithAccessFailures,
+        );
+        expect(container.read(appControllerProvider).indexState.elapsedMs, 12);
+        expect(
+          container
+              .read(appControllerProvider)
+              .indexState
+              .accessFailures
+              .single
+              .path,
+          '/documents/private',
+        );
+
+        worker.emit(
+          IndexCompletedEvent(
+            runId: 0,
+            partitions: const <String, RootIndexPartition>{},
+            accessFailures: const <AccessFailure>[],
+            elapsedMs: 1,
+          ),
+        );
+        expect(container.read(appControllerProvider).fileRecordCount, 1);
+        expect(container.read(appControllerProvider).indexState.elapsedMs, 12);
+      },
+    );
+
+    test(
+      'cancels active work and removes selected-root records before worker acknowledgement',
+      () async {
+        final worker = _FakeWorker();
+        final container = _container(
+          worker: worker,
+          locationService: _FakeLocationService(
+            choice: const LocationChoice.directory('/documents'),
+          ),
+        );
+        addTearDown(container.dispose);
+        final controller = container.read(appControllerProvider.notifier);
+        await Future<void>.delayed(Duration.zero);
+
+        await controller.selectLocations();
+        await controller.reindex();
+        final record = _record('/documents/report.txt');
+        worker.emit(
+          IndexCompletedEvent(
+            runId: 1,
+            partitions: <String, RootIndexPartition>{
+              '/documents': RootIndexPartition(
+                rootPath: '/documents',
+                recordsByAbsolutePath: <String, FileRecord>{record.id: record},
+              ),
+            },
+            accessFailures: const <AccessFailure>[],
+            elapsedMs: 1,
+          ),
+        );
+        await controller.reindex();
+        await controller.removeLocation('/documents');
+
+        expect(
+          container.read(appControllerProvider).selectedRootPaths,
+          isEmpty,
+        );
+        expect(container.read(appControllerProvider).fileRecordCount, 0);
+        expect(
+          worker.commands.whereType<CancelIndexCommand>().map(
+            (command) => command.runId,
+          ),
+          contains(2),
+        );
+        expect(
+          worker.commands.whereType<RemoveRootCommand>().single.rootPath,
+          '/documents',
+        );
+      },
+    );
+
+    test(
+      'keeps accepted index when location, worker, and action errors occur',
+      () async {
+        final worker = _FakeWorker();
+        final locationService = _FakeLocationService(
+          choice: const LocationChoice.directory('/documents'),
+        );
+        final container = _container(
+          worker: worker,
+          locationService: locationService,
+        );
+        addTearDown(container.dispose);
+        final controller = container.read(appControllerProvider.notifier);
+        await Future<void>.delayed(Duration.zero);
+
+        await controller.selectLocations();
+        await controller.reindex();
+        final record = _record('/documents/report.txt');
+        worker.emit(
+          IndexCompletedEvent(
+            runId: 1,
+            partitions: <String, RootIndexPartition>{
+              '/documents': RootIndexPartition(
+                rootPath: '/documents',
+                recordsByAbsolutePath: <String, FileRecord>{record.id: record},
+              ),
+            },
+            accessFailures: const <AccessFailure>[],
+            elapsedMs: 1,
+          ),
+        );
+
+        locationService.choice = const LocationChoice.directory('/missing');
+        locationService.fileSystemAccessible = false;
+        await controller.selectLocations();
+        controller.recordFileActionResult(
+          ActionResult.failure(
+            FileAction.open,
+            record.absolutePath,
+            'not found',
+          ),
+        );
+        worker.emit(
+          OperationFailedEvent(
+            operation: 'workerLifecycle',
+            errorKind: 'transport',
+            affectedPath: '<worker>',
+            message: 'connection closed',
+          ),
+        );
+
+        final state = container.read(appControllerProvider);
+        expect(state.fileRecordCount, 1);
+        expect(state.selectedRootPaths, <String>['/documents']);
+        expect(state.locationError, contains('/missing'));
+        expect(state.lastActionResult?.absolutePath, record.absolutePath);
+        expect(state.indexState.status, IndexStatus.failed);
+      },
+    );
+  });
+  _task64Tests();
+}
+
+ProviderContainer _container({
+  required _FakeWorker worker,
+  required _FakeLocationService locationService,
+  _FakeFileActionService? fileActionService,
+}) => ProviderContainer(
+  overrides: [
+    indexSearchWorkerProvider.overrideWithValue(worker),
+    locationServiceProvider.overrideWithValue(locationService),
+    fileActionServiceProvider.overrideWithValue(
+      fileActionService ?? _FakeFileActionService(),
+    ),
+    fileSystemProvider.overrideWithValue(locationService),
+  ],
+);
+
+FileRecord _record(String path) => FileRecord(
+  id: path,
+  rootPath: '/documents',
+  absolutePath: path,
+  name: 'report.txt',
+  extension: 'txt',
+  fileType: 'TXT',
+  directoryPath: '/documents',
+  sizeBytes: 5,
+  modifiedAtEpochMs: 0,
+);
+
+class _FakeWorker implements IndexSearchWorker {
+  final StreamController<WorkerEvent> _events =
+      StreamController<WorkerEvent>.broadcast(sync: true);
+  final List<WorkerCommand> commands = <WorkerCommand>[];
+  int startCalls = 0;
+  bool disposed = false;
+
+  @override
+  Stream<WorkerEvent> get events => _events.stream;
+
+  @override
+  void dispose() {
+    disposed = true;
+    unawaited(_events.close());
+  }
+
+  void emit(WorkerEvent event) => _events.add(event);
+
+  @override
+  Future<void> send(WorkerCommand command) async {
+    commands.add(command);
+  }
+
+  @override
+  Future<void> shutdown() async {}
+
+  @override
+  Future<void> start() async {
+    startCalls++;
+  }
+}
+
+class _FakeLocationService implements LocationService, FileSystem {
+  _FakeLocationService({this.choice});
+
+  LocationChoice? choice;
+  bool fileSystemAccessible = true;
+
+  @override
+  Future<LocationChoice?> chooseLocation() async => choice;
+
+  @override
+  Future<bool> directoryExists(String path) async => fileSystemAccessible;
+
+  @override
+  Future<List<MountedRoot>> listMountedRoots() async => const <MountedRoot>[];
+}
+
+void _task64Tests() {
+  test(
+    'dispatches only the newest eligible query and ignores stale replies',
+    () async {
+      final worker = _FakeWorker();
+      final container = _container(
+        worker: worker,
+        locationService: _FakeLocationService(),
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(appControllerProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      controller.setQuery('old');
+      controller.setQuery('report');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      final command = worker.commands.whereType<SearchCommand>().single;
+      expect(command.requestId, 2);
+      expect(command.indexGeneration, 0);
+      expect(command.query, 'report');
+      expect(
+        container.read(appControllerProvider).searchState.status,
+        SearchStatus.searching,
+      );
+
+      worker.emit(
+        SearchCompletedEvent(
+          requestId: 1,
+          indexGeneration: 0,
+          orderedResults: <SearchResult>[_result('/documents/old.txt')],
+          totalCount: 1,
+          elapsedMs: 1,
+        ),
+      );
+      expect(container.read(appControllerProvider).orderedResults, isEmpty);
+
+      worker.emit(
+        SearchCompletedEvent(
+          requestId: command.requestId,
+          indexGeneration: command.indexGeneration + 1,
+          orderedResults: <SearchResult>[_result('/documents/stale-index.txt')],
+          totalCount: 1,
+          elapsedMs: 1,
+        ),
+      );
+      expect(container.read(appControllerProvider).orderedResults, isEmpty);
+
+      final accepted = _result('/documents/report.txt');
+      worker.emit(
+        SearchCompletedEvent(
+          requestId: command.requestId,
+          indexGeneration: command.indexGeneration,
+          orderedResults: <SearchResult>[accepted],
+          totalCount: 1,
+          elapsedMs: 4,
+        ),
+      );
+      final state = container.read(appControllerProvider);
+      expect(state.orderedResults, <SearchResult>[accepted]);
+      expect(state.searchState.status, SearchStatus.completed);
+      expect(state.searchState.elapsedMs, 4);
+      expect(state.searchState.totalCount, 1);
+    },
+  );
+
+  test(
+    'clears empty and oversized queries without changing indexed records',
+    () async {
+      final worker = _FakeWorker();
+      final container = _container(
+        worker: worker,
+        locationService: _FakeLocationService(
+          choice: const LocationChoice.directory('/documents'),
+        ),
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(appControllerProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      await controller.selectLocations();
+      await controller.reindex();
+      final indexedRecord = _record('/documents/report.txt');
+      worker.emit(
+        IndexCompletedEvent(
+          runId: 1,
+          partitions: <String, RootIndexPartition>{
+            '/documents': RootIndexPartition(
+              rootPath: '/documents',
+              recordsByAbsolutePath: <String, FileRecord>{
+                indexedRecord.id: indexedRecord,
+              },
+            ),
+          },
+          accessFailures: const <AccessFailure>[],
+          elapsedMs: 1,
+        ),
+      );
+
+      controller.setQuery('report');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      controller.setQuery('');
+      expect(container.read(appControllerProvider).orderedResults, isEmpty);
+      expect(container.read(appControllerProvider).fileRecordCount, 1);
+
+      controller.setQuery('x' * 257);
+      final state = container.read(appControllerProvider);
+      expect(state.orderedResults, isEmpty);
+      expect(state.fileRecordCount, 1);
+      expect(state.searchState.status, SearchStatus.warning);
+      expect(state.searchState.warning, contains('256'));
+      expect(worker.commands.whereType<SearchCommand>(), hasLength(1));
+    },
+  );
+
+  test('bounds page and result selection to the current page', () async {
+    final worker = _FakeWorker();
+    final container = _container(
+      worker: worker,
+      locationService: _FakeLocationService(),
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(appControllerProvider.notifier);
+    await Future<void>.delayed(Duration.zero);
+
+    controller.setQuery('r');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final results = List<SearchResult>.generate(
+      101,
+      (index) => _result('/documents/report-$index.txt'),
+    );
+    worker.emit(
+      SearchCompletedEvent(
+        requestId: 1,
+        indexGeneration: 0,
+        orderedResults: results,
+        totalCount: results.length,
+        elapsedMs: 1,
+      ),
+    );
+
+    controller.selectResult(results[0].record.id);
+    controller.selectResult(results[100].record.id);
+    expect(
+      container.read(appControllerProvider).selectedResultId,
+      results[0].record.id,
+    );
+    controller.selectPage(1);
+    expect(controller.selectedPage.results, <SearchResult>[results[100]]);
+    expect(container.read(appControllerProvider).selectedResultId, isNull);
+    controller.selectResult(results[100].record.id);
+    controller.selectPage(2);
+    expect(container.read(appControllerProvider).currentPageIndex, 1);
+    expect(
+      container.read(appControllerProvider).selectedResultId,
+      results[100].record.id,
+    );
+  });
+
+  test(
+    'dispatches actions and retains results and selection on failure',
+    () async {
+      final worker = _FakeWorker();
+      final actions = _FakeFileActionService(
+        result: ActionResult.failure(
+          FileAction.reveal,
+          '/documents/report.txt',
+          'not found',
+        ),
+      );
+      final container = _container(
+        worker: worker,
+        locationService: _FakeLocationService(),
+        fileActionService: actions,
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(appControllerProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      controller.setQuery('report');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final result = _result('/documents/report.txt');
+      worker.emit(
+        SearchCompletedEvent(
+          requestId: 1,
+          indexGeneration: 0,
+          orderedResults: <SearchResult>[result],
+          totalCount: 1,
+          elapsedMs: 1,
+        ),
+      );
+      controller.selectResult(result.record.id);
+      await controller.invokeFileAction(FileAction.reveal, result);
+
+      final state = container.read(appControllerProvider);
+      expect(actions.revealCalls, 1);
+      expect(state.orderedResults, <SearchResult>[result]);
+      expect(state.selectedResultId, result.record.id);
+      expect(state.lastActionResult, actions.result);
+    },
+  );
+}
+
+SearchResult _result(String path) {
+  final record = FileRecord(
+    id: path,
+    rootPath: '/documents',
+    absolutePath: path,
+    name: path.split('/').last,
+    extension: 'txt',
+    fileType: 'TXT',
+    directoryPath: '/documents',
+    sizeBytes: 5,
+    modifiedAtEpochMs: 0,
+  );
+  return SearchResult(
+    record: record,
+    matchKind: SearchMatchKind.namePrefixSubstring,
+    sortKey: SearchSortKey(
+      matchRank: 0,
+      fuzzySkippedCharacters: 0,
+      foldedName: record.name.toLowerCase(),
+      foldedDirectoryPath: record.directoryPath.toLowerCase(),
+      absolutePath: path,
+    ),
+  );
+}
+
+class _FakeFileActionService implements FileActionService {
+  _FakeFileActionService({ActionResult? result})
+    : result = result ?? ActionResult.success(FileAction.open, '/unused');
+
+  final ActionResult result;
+  int openCalls = 0;
+  int revealCalls = 0;
+  int copyPathCalls = 0;
+
+  @override
+  Future<ActionResult> copyPath(FileRecord record) async {
+    copyPathCalls++;
+    return result;
+  }
+
+  @override
+  Future<ActionResult> open(FileRecord record) async {
+    openCalls++;
+    return result;
+  }
+
+  @override
+  Future<ActionResult> reveal(FileRecord record) async {
+    revealCalls++;
+    return result;
+  }
+}

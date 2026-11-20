@@ -10,6 +10,8 @@ import 'package:findora/core/locations/selected_location_reducers.dart';
 import 'package:findora/core/search/search_evaluator.dart';
 import 'package:findora/core/search/search_matcher.dart';
 import 'package:findora/core/di/providers.dart';
+import 'package:findora/features/search/domain/index_cache_repository.dart';
+import 'package:findora/features/search/domain/persisted_index_snapshot.dart';
 
 /// The sole owner of the immutable UI-facing [FindoraState].
 ///
@@ -34,11 +36,15 @@ final class AppController extends Notifier<FindoraState> {
   int _indexGeneration = 0;
   int _latestSearchRequestId = 0;
   Timer? _searchDebounce;
+  Future<void>? _initialization;
+  Future<void> _persistenceQueue = Future<void>.value();
+  late final IndexCacheRepository _cacheRepository;
   bool _isDisposed = false;
 
   @override
   FindoraState build() {
     _worker = ref.watch(indexSearchWorkerProvider);
+    _cacheRepository = ref.watch(indexCacheRepositoryProvider);
     _eventSubscription = _worker.events.listen(
       _onWorkerEvent,
       onError: (_, __) =>
@@ -50,8 +56,78 @@ final class AppController extends Notifier<FindoraState> {
       unawaited(_eventSubscription.cancel());
       _worker.dispose();
     });
-    unawaited(_startWorker());
+    _initialization = _initialize();
+    unawaited(_initialization!);
     return FindoraState();
+  }
+
+  Future<void> _initialize() async {
+    var snapshot = PersistedIndexSnapshot.empty();
+    try {
+      snapshot = await _cacheRepository.load();
+    } on Object {
+      // A corrupt or unavailable cache must not prevent a fresh session.
+    }
+    if (_isDisposed) return;
+
+    _acceptedPartitions
+      ..clear()
+      ..addAll(snapshot.partitions);
+    _indexGeneration = snapshot.metadata.indexGeneration;
+    _nextIndexRunId = snapshot.metadata.lastIndexRunId ?? 0;
+
+    final hasCompletedIndex = snapshot.metadata.lastIndexRunId != null;
+    state = state.copyWith(
+      selectedRootPaths: snapshot.selectedRootPaths,
+      fileRecordCount: snapshot.fileRecordCount,
+      indexState: IndexState(
+        status: hasCompletedIndex
+            ? snapshot.accessFailures.isEmpty
+                  ? IndexStatus.completed
+                  : IndexStatus.completedWithAccessFailures
+            : IndexStatus.idle,
+        runId: snapshot.metadata.lastIndexRunId ?? 0,
+        completedRoots: hasCompletedIndex
+            ? snapshot.selectedRootPaths.length
+            : 0,
+        totalRoots: snapshot.selectedRootPaths.length,
+        elapsedMs: snapshot.metadata.lastIndexDurationMs,
+        accessFailures: snapshot.accessFailures,
+      ),
+    );
+
+    try {
+      await _worker.start();
+      if (snapshot.selectedRootPaths.isNotEmpty) {
+        await _worker.send(
+          RestoreIndexCommand(
+            partitions: snapshot.partitions,
+            indexGeneration: _indexGeneration,
+          ),
+        );
+      }
+    } on Object catch (_) {
+      _markWorkerFailure('Unable to restore the indexing worker.');
+    }
+  }
+
+  Future<void> _waitUntilInitialized() async {
+    final initialization = _initialization;
+    if (initialization != null) await initialization;
+  }
+
+  Future<void> _enqueuePersistence(Future<void> Function() write) {
+    final operation = _persistenceQueue.then<void>((_) => write());
+    _persistenceQueue = operation.catchError((Object _) {});
+    return operation;
+  }
+
+  void _persistSnapshot(PersistedIndexSnapshot snapshot) {
+    unawaited(
+      _enqueuePersistence(
+        () => _cacheRepository.saveCompletedIndex(snapshot),
+      ).catchError((Object _) {}),
+    );
   }
 
   /// Opens the native folder chooser and atomically admits one accessible root.
@@ -59,6 +135,8 @@ final class AppController extends Notifier<FindoraState> {
   /// A picker cancellation leaves the current state unchanged. Rejections keep
   /// all prior locations and expose an actionable, path-specific error.
   Future<void> selectLocations() async {
+    await _waitUntilInitialized();
+    if (_isDisposed) return;
     try {
       final choice = await ref.read(locationServiceProvider).chooseLocation();
       if (choice == null || _isDisposed) return;
@@ -85,6 +163,12 @@ final class AppController extends Notifier<FindoraState> {
         selectedRootPaths: admission.selectedRootPaths,
         locationError: null,
       );
+      await _enqueuePersistence(
+        () => _cacheRepository.saveSelectedLocations(
+          selectedRootPaths: admission.selectedRootPaths,
+          savedAtEpochMs: ref.read(clockProvider).now().millisecondsSinceEpoch,
+        ),
+      );
     } on Object catch (_) {
       if (!_isDisposed) {
         state = state.copyWith(
@@ -97,6 +181,8 @@ final class AppController extends Notifier<FindoraState> {
   /// Removes a root, selected descendant roots, and all accepted records below
   /// it before asking the worker to remove its corresponding partitions.
   Future<void> removeLocation(String rootPath) async {
+    await _waitUntilInitialized();
+    if (_isDisposed) return;
     final normalizedRoot = _pathPolicy.normalizeRoot(rootPath);
     final removal = _locationReducers.remove(
       selectedRootPaths: state.selectedRootPaths,
@@ -124,6 +210,14 @@ final class AppController extends Notifier<FindoraState> {
     );
 
     try {
+      await _enqueuePersistence(
+        () => _cacheRepository.removeRoots(removal.removedRootPaths),
+      );
+    } on Object {
+      // The accepted in-memory removal remains usable when cache cleanup fails.
+    }
+
+    try {
       if (activeRun != null) {
         await _worker.send(CancelIndexCommand(activeRun));
       }
@@ -145,6 +239,8 @@ final class AppController extends Notifier<FindoraState> {
   /// The previous accepted index and displayed results remain available until a
   /// completion event for this run is accepted.
   Future<void> reindex() async {
+    await _waitUntilInitialized();
+    if (_isDisposed) return;
     final priorRun = _activeIndexRunId;
     if (priorRun != null) {
       try {
@@ -358,6 +454,12 @@ final class AppController extends Notifier<FindoraState> {
         query != state.query) {
       return;
     }
+    await _waitUntilInitialized();
+    if (_isDisposed ||
+        requestId != _latestSearchRequestId ||
+        query != state.query) {
+      return;
+    }
     final previous = state.searchState;
     state = state.copyWith(
       searchState: SearchState(
@@ -390,19 +492,13 @@ final class AppController extends Notifier<FindoraState> {
     }
   }
 
-  Future<void> _startWorker() async {
-    try {
-      await _worker.start();
-    } on Object catch (_) {
-      _markWorkerFailure('Unable to start the indexing worker.');
-    }
-  }
-
   void _onWorkerEvent(WorkerEvent event) {
     if (_isDisposed) return;
     switch (event) {
       case IndexProgressEvent():
         _acceptProgress(event);
+      case IndexRestoredEvent():
+        _acceptRestoredIndex(event);
       case IndexCompletedEvent():
         _acceptCompletedIndex(event);
       case IndexCancelledEvent():
@@ -412,6 +508,11 @@ final class AppController extends Notifier<FindoraState> {
       case OperationFailedEvent():
         _acceptOperationFailure(event);
     }
+  }
+
+  void _acceptRestoredIndex(IndexRestoredEvent event) {
+    if (event.indexGeneration != _indexGeneration) return;
+    if (event.recordCount != _acceptedRecordCount()) return;
   }
 
   void _acceptProgress(IndexProgressEvent event) {
@@ -457,6 +558,26 @@ final class AppController extends Notifier<FindoraState> {
         recordsCreated: previous.recordsCreated,
         elapsedMs: event.elapsedMs,
         accessFailures: event.accessFailures,
+      ),
+    );
+    _persistSnapshot(
+      PersistedIndexSnapshot(
+        selectedRootPaths: state.selectedRootPaths,
+        partitions: _acceptedPartitions,
+        accessFailures: event.accessFailures,
+        metadata: PersistedIndexMetadata(
+          lastIndexedAtEpochMs: ref
+              .read(clockProvider)
+              .now()
+              .millisecondsSinceEpoch,
+          lastIndexDurationMs: event.elapsedMs,
+          lastIndexRunId: event.runId,
+          indexGeneration: _indexGeneration,
+          traversalElapsedMs: event.traversalElapsedMs,
+          metadataReads: event.metadataReads,
+          fingerprintComparisons: event.fingerprintComparisons,
+          changedRecordsCreated: event.changedRecordsCreated,
+        ),
       ),
     );
   }

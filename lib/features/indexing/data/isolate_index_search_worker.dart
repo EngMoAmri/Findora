@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:findora/core/path/path_policy.dart';
 import 'package:findora/core/protocol/worker_protocol.dart';
 import 'package:findora/core/services/application_services.dart';
+import 'package:findora/core/search/file_fingerprint.dart';
 import 'package:findora/core/search/search_evaluator.dart';
 
 const String _bootstrapType = 'workerBootstrap';
@@ -216,6 +217,7 @@ final class _WorkerRuntime {
   final Map<int, _PendingIndexRun> _pendingIndexRuns =
       <int, _PendingIndexRun>{};
   final PathPolicy _pathPolicy = PathPolicy();
+  int _indexGeneration = 0;
   bool _isShuttingDown = false;
 
   void start() {
@@ -240,6 +242,8 @@ final class _WorkerRuntime {
       switch (command) {
         case StartIndexCommand():
           _startIndex(command);
+        case RestoreIndexCommand():
+          _restoreIndex(command);
         case CancelIndexCommand():
           _cancelIndex(command);
         case RemoveRootCommand():
@@ -254,6 +258,29 @@ final class _WorkerRuntime {
     } on ArgumentError catch (error) {
       _sendProtocolFailure(error.message?.toString() ?? 'Invalid command.');
     }
+  }
+
+  void _restoreIndex(RestoreIndexCommand command) {
+    if (_pendingIndexRuns.isNotEmpty) {
+      for (final run in _pendingIndexRuns.values) {
+        run.cancelled = true;
+      }
+      _pendingIndexRuns.clear();
+    }
+    _partitions
+      ..clear()
+      ..addAll(command.partitions);
+    _indexGeneration = command.indexGeneration;
+    final recordCount = _partitions.values.fold<int>(
+      0,
+      (count, partition) => count + partition.recordsByAbsolutePath.length,
+    );
+    _sendEvent(
+      IndexRestoredEvent(
+        indexGeneration: _indexGeneration,
+        recordCount: recordCount,
+      ),
+    );
   }
 
   void _startIndex(StartIndexCommand command) {
@@ -275,6 +302,10 @@ final class _WorkerRuntime {
     final reportedFailurePaths = <String>{};
     var entriesExamined = 0;
     var recordsCreated = 0;
+    var traversalElapsedMs = 0;
+    var metadataReads = 0;
+    var fingerprintComparisons = 0;
+    var changedRecordsCreated = 0;
 
     _sendEvent(
       IndexProgressEvent(
@@ -300,12 +331,16 @@ final class _WorkerRuntime {
             rootPath: rootPath,
             recordsByAbsolutePath: const <String, FileRecord>{},
           );
+      final traversalStopwatch = Stopwatch()..start();
       final traversal = await _traverseRoot(
         run: run,
         rootPath: rootPath,
+        priorRecordsByAbsolutePath: priorPartition.recordsByAbsolutePath,
         failures: accessFailures,
         reportedFailurePaths: reportedFailurePaths,
       );
+      traversalStopwatch.stop();
+      traversalElapsedMs += traversalStopwatch.elapsedMilliseconds;
 
       if (!_isCurrent(run) || run.cancelled) {
         _finishCancelled(run);
@@ -314,6 +349,9 @@ final class _WorkerRuntime {
 
       entriesExamined += traversal.entriesExamined;
       recordsCreated += traversal.recordsByAbsolutePath.length;
+      metadataReads += traversal.metadataReads;
+      fingerprintComparisons += traversal.fingerprintComparisons;
+      changedRecordsCreated += traversal.changedRecordsCreated;
       nextPartitions[rootPath] = _reconcileRoot(
         rootPath: rootPath,
         priorPartition: priorPartition,
@@ -350,6 +388,10 @@ final class _WorkerRuntime {
         partitions: nextPartitions,
         accessFailures: accessFailures,
         elapsedMs: stopwatch.elapsedMilliseconds,
+        traversalElapsedMs: traversalElapsedMs,
+        metadataReads: metadataReads,
+        fingerprintComparisons: fingerprintComparisons,
+        changedRecordsCreated: changedRecordsCreated,
       ),
     );
   }
@@ -357,12 +399,16 @@ final class _WorkerRuntime {
   Future<_RootTraversal> _traverseRoot({
     required _PendingIndexRun run,
     required String rootPath,
+    required Map<String, FileRecord> priorRecordsByAbsolutePath,
     required List<AccessFailure> failures,
     required Set<String> reportedFailurePaths,
   }) async {
     final recordsByAbsolutePath = <String, FileRecord>{};
     final deniedPaths = <String>{};
     var entriesExamined = 0;
+    var metadataReads = 0;
+    var fingerprintComparisons = 0;
+    var changedRecordsCreated = 0;
 
     void recordFailure(Object error, [String? fallbackPath]) {
       final failurePath = _failurePath(error, fallbackPath ?? rootPath);
@@ -404,6 +450,20 @@ final class _WorkerRuntime {
           );
           if (type != FileSystemEntityType.file) continue;
           final metadata = await File(entityPath).stat();
+          metadataReads++;
+          final priorRecord = priorRecordsByAbsolutePath[entityPath];
+          final fingerprint = FileFingerprint(
+            sizeBytes: metadata.size,
+            modifiedAtEpochMs: metadata.modified.millisecondsSinceEpoch,
+          );
+          if (priorRecord != null) {
+            fingerprintComparisons++;
+            if (fingerprint.matches(priorRecord)) {
+              recordsByAbsolutePath[entityPath] = priorRecord;
+              continue;
+            }
+          }
+          changedRecordsCreated++;
 
           final extension = p
               .extension(entityPath)
@@ -432,6 +492,9 @@ final class _WorkerRuntime {
       recordsByAbsolutePath: recordsByAbsolutePath,
       deniedPaths: deniedPaths,
       entriesExamined: entriesExamined,
+      metadataReads: metadataReads,
+      fingerprintComparisons: fingerprintComparisons,
+      changedRecordsCreated: changedRecordsCreated,
     );
   }
 
@@ -589,9 +652,15 @@ final class _RootTraversal {
     required this.recordsByAbsolutePath,
     required this.deniedPaths,
     required this.entriesExamined,
+    required this.metadataReads,
+    required this.fingerprintComparisons,
+    required this.changedRecordsCreated,
   });
 
   final Map<String, FileRecord> recordsByAbsolutePath;
   final Set<String> deniedPaths;
   final int entriesExamined;
+  final int metadataReads;
+  final int fingerprintComparisons;
+  final int changedRecordsCreated;
 }

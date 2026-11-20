@@ -1,0 +1,9 @@
+targets:
+  $default:
+    builders:
+      drift_dev:
+        options:
+          databases:
+            findora_database: lib/core/database/findora_database.dart
+          schema_dir: drift_schemas/
+          test_dir: test/core/database/

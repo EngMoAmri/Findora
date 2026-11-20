@@ -16,6 +16,8 @@ sealed class WorkerCommand {
     switch (_string(dto, 'type')) {
       case StartIndexCommand.typeName:
         return StartIndexCommand.fromDto(dto);
+      case RestoreIndexCommand.typeName:
+        return RestoreIndexCommand.fromDto(dto);
       case CancelIndexCommand.typeName:
         return CancelIndexCommand.fromDto(dto);
       case RemoveRootCommand.typeName:
@@ -80,6 +82,52 @@ final class StartIndexCommand extends WorkerCommand {
       runId: _int(dto, 'runId'),
       roots: _stringList(dto, 'roots'),
       priorRecordsByRoot: partitions,
+    );
+  }
+}
+
+final class RestoreIndexCommand extends WorkerCommand {
+  RestoreIndexCommand({
+    required Map<String, RootIndexPartition> partitions,
+    required this.indexGeneration,
+  }) : partitions = Map<String, RootIndexPartition>.unmodifiable(
+         Map<String, RootIndexPartition>.from(partitions),
+       ) {
+    if (indexGeneration < 0) {
+      throw ArgumentError.value(
+        indexGeneration,
+        'indexGeneration',
+        'must not be negative',
+      );
+    }
+  }
+
+  static const typeName = 'restoreIndex';
+
+  final Map<String, RootIndexPartition> partitions;
+  final int indexGeneration;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, Object?> toDto() => _envelope(typeName)
+    ..addAll(<String, Object?>{
+      'indexGeneration': indexGeneration,
+      'partitions': partitions.map(
+        (root, partition) => MapEntry<String, Object?>(root, partition.toDto()),
+      ),
+    });
+
+  factory RestoreIndexCommand.fromDto(Map<Object?, Object?> dto) {
+    final partitionsDto = _map(dto['partitions'], 'partitions');
+    return RestoreIndexCommand(
+      indexGeneration: _int(dto, 'indexGeneration'),
+      partitions: <String, RootIndexPartition>{
+        for (final entry in partitionsDto.entries)
+          _nonEmptyString(entry.key, 'partitions key'):
+              RootIndexPartition.fromDto(_map(entry.value, 'partitions value')),
+      },
     );
   }
 }
@@ -194,6 +242,8 @@ sealed class WorkerEvent {
     switch (_string(dto, 'type')) {
       case IndexProgressEvent.typeName:
         return IndexProgressEvent.fromDto(dto);
+      case IndexRestoredEvent.typeName:
+        return IndexRestoredEvent.fromDto(dto);
       case IndexCompletedEvent.typeName:
         return IndexCompletedEvent.fromDto(dto);
       case IndexCancelledEvent.typeName:
@@ -257,17 +307,54 @@ final class IndexProgressEvent extends WorkerEvent {
       );
 }
 
+final class IndexRestoredEvent extends WorkerEvent {
+  const IndexRestoredEvent({
+    required this.indexGeneration,
+    required this.recordCount,
+  }) : assert(indexGeneration >= 0 && recordCount >= 0);
+
+  static const typeName = 'indexRestored';
+
+  final int indexGeneration;
+  final int recordCount;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, Object?> toDto() => _envelope(typeName)
+    ..addAll(<String, Object?>{
+      'indexGeneration': indexGeneration,
+      'recordCount': recordCount,
+    });
+
+  factory IndexRestoredEvent.fromDto(Map<Object?, Object?> dto) =>
+      IndexRestoredEvent(
+        indexGeneration: _int(dto, 'indexGeneration'),
+        recordCount: _int(dto, 'recordCount'),
+      );
+}
+
 final class IndexCompletedEvent extends WorkerEvent {
   IndexCompletedEvent({
     required this.runId,
     required Map<String, RootIndexPartition> partitions,
     required List<AccessFailure> accessFailures,
     required this.elapsedMs,
+    this.traversalElapsedMs = 0,
+    this.metadataReads = 0,
+    this.fingerprintComparisons = 0,
+    this.changedRecordsCreated = 0,
   }) : partitions = Map<String, RootIndexPartition>.unmodifiable(
          Map<String, RootIndexPartition>.from(partitions),
        ),
        accessFailures = List<AccessFailure>.unmodifiable(accessFailures) {
-    if (runId < 0 || elapsedMs < 0) {
+    if (runId < 0 ||
+        elapsedMs < 0 ||
+        traversalElapsedMs < 0 ||
+        metadataReads < 0 ||
+        fingerprintComparisons < 0 ||
+        changedRecordsCreated < 0) {
       throw ArgumentError(
         'Run identifiers and elapsed time must not be negative.',
       );
@@ -280,6 +367,10 @@ final class IndexCompletedEvent extends WorkerEvent {
   final Map<String, RootIndexPartition> partitions;
   final List<AccessFailure> accessFailures;
   final int elapsedMs;
+  final int traversalElapsedMs;
+  final int metadataReads;
+  final int fingerprintComparisons;
+  final int changedRecordsCreated;
 
   @override
   String get type => typeName;
@@ -295,6 +386,10 @@ final class IndexCompletedEvent extends WorkerEvent {
           .map((failure) => failure.toDto())
           .toList(growable: false),
       'elapsedMs': elapsedMs,
+      'traversalElapsedMs': traversalElapsedMs,
+      'metadataReads': metadataReads,
+      'fingerprintComparisons': fingerprintComparisons,
+      'changedRecordsCreated': changedRecordsCreated,
     });
 
   factory IndexCompletedEvent.fromDto(Map<Object?, Object?> dto) {
@@ -311,6 +406,10 @@ final class IndexCompletedEvent extends WorkerEvent {
       },
       accessFailures: failures,
       elapsedMs: _int(dto, 'elapsedMs'),
+      traversalElapsedMs: _optionalInt(dto, 'traversalElapsedMs') ?? 0,
+      metadataReads: _optionalInt(dto, 'metadataReads') ?? 0,
+      fingerprintComparisons: _optionalInt(dto, 'fingerprintComparisons') ?? 0,
+      changedRecordsCreated: _optionalInt(dto, 'changedRecordsCreated') ?? 0,
     );
   }
 }

@@ -1,11 +1,16 @@
+import 'dart:async';
 import 'dart:ui' show Locale, PlatformDispatcher;
 
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:findora/core/database/findora_database.dart';
 import 'package:findora/core/services/application_services.dart';
 import 'package:findora/features/file_actions/data/native_file_action_service.dart';
 import 'package:findora/features/indexing/data/isolate_index_search_worker.dart';
 import 'package:findora/features/locations/data/native_location_service.dart';
+import 'package:findora/features/search/data/drift_index_cache_repository.dart';
+import 'package:findora/features/search/domain/index_cache_repository.dart';
 
 /// The locale captured for the current application session.
 ///
@@ -14,6 +19,18 @@ import 'package:findora/features/locations/data/native_location_service.dart';
 final launchLocaleProvider = Provider<Locale>(
   (ref) => PlatformDispatcher.instance.locale,
 );
+
+/// The database seam defaults to an in-memory store for tests and local
+/// provider scopes. Production overrides it with the file-backed database.
+final findoraDatabaseProvider = Provider<FindoraDatabase>((ref) {
+  final database = FindoraDatabase(NativeDatabase.memory());
+  ref.onDispose(() => unawaited(database.close()));
+  return database;
+});
+
+final indexCacheRepositoryProvider = Provider<IndexCacheRepository>((ref) {
+  return DriftIndexCacheRepository(ref.watch(findoraDatabaseProvider));
+});
 
 /// Injection point for the isolate-backed index and search worker.
 ///

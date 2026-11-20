@@ -57,3 +57,7 @@ final clockProvider = Provider<Clock>((ref) => const SystemClock());
 final fileSystemProvider = Provider<FileSystem>(
   (ref) => const LocalFileSystem(),
 );
+
+final fileChangeWatcherProvider = Provider<FileChangeWatcher>(
+  (ref) => const NativeFileChangeWatcher(),
+);

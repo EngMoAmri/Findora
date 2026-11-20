@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:watcher/watcher.dart';
+
 import 'package:findora/features/search/view/app_controller.dart';
 import 'package:findora/core/di/providers.dart';
 import 'package:findora/core/models/domain_models.dart';
@@ -197,6 +199,28 @@ void main() {
         expect(state.indexState.status, IndexStatus.failed);
       },
     );
+    test('coalesces filesystem changes into one automatic reindex', () async {
+      final worker = _FakeWorker();
+      final watcher = _FakeFileChangeWatcher();
+      final container = _container(
+        worker: worker,
+        locationService: _FakeLocationService(
+          choice: const LocationChoice.directory('/documents'),
+        ),
+        fileChangeWatcher: watcher,
+      );
+      addTearDown(container.dispose);
+      addTearDown(watcher.dispose);
+      final controller = container.read(appControllerProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      await controller.selectLocations();
+      watcher.emit(WatchEvent(ChangeType.MODIFY, '/documents/report.txt'));
+      watcher.emit(WatchEvent(ChangeType.MODIFY, '/documents/report.txt'));
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+
+      expect(worker.commands.whereType<StartIndexCommand>(), hasLength(1));
+    });
   });
   _task64Tests();
 }
@@ -205,6 +229,7 @@ ProviderContainer _container({
   required _FakeWorker worker,
   required _FakeLocationService locationService,
   _FakeFileActionService? fileActionService,
+  FileChangeWatcher? fileChangeWatcher,
 }) => ProviderContainer(
   overrides: [
     indexSearchWorkerProvider.overrideWithValue(worker),
@@ -213,6 +238,9 @@ ProviderContainer _container({
       fileActionService ?? _FakeFileActionService(),
     ),
     fileSystemProvider.overrideWithValue(locationService),
+    fileChangeWatcherProvider.overrideWithValue(
+      fileChangeWatcher ?? _FakeFileChangeWatcher(),
+    ),
   ],
 );
 
@@ -274,6 +302,18 @@ class _FakeLocationService implements LocationService, FileSystem {
 
   @override
   Future<List<MountedRoot>> listMountedRoots() async => const <MountedRoot>[];
+}
+
+class _FakeFileChangeWatcher implements FileChangeWatcher {
+  final StreamController<WatchEvent> _events =
+      StreamController<WatchEvent>.broadcast(sync: true);
+
+  @override
+  Stream<WatchEvent> watch(String rootPath) => _events.stream;
+
+  void emit(WatchEvent event) => _events.add(event);
+
+  void dispose() => unawaited(_events.close());
 }
 
 void _task64Tests() {

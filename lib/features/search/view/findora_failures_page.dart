@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/features/locations/view/findora_locations_page.dart';
+import 'package:findora/features/search/view/findora_index_settings_page.dart';
 import 'package:findora/core/theme/findora_theme.dart';
 import 'package:findora/features/search/view/app_controller.dart';
 import 'package:findora/features/search/view/widgets/footer.dart';
@@ -40,6 +41,13 @@ class FindoraFailuresPage extends ConsumerWidget {
                   );
                 },
                 onFailuresPressed: () {},
+                onIndexSettingsPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const FindoraIndexSettingsPage(),
+                    ),
+                  );
+                },
                 onReindexPressed: controller.reindex,
               ),
               Expanded(

@@ -2,10 +2,12 @@ import 'package:findora/app.dart';
 import 'package:findora/features/search/view/findora_search_page.dart';
 import 'package:findora/features/locations/view/findora_locations_page.dart';
 import 'package:findora/features/search/view/findora_failures_page.dart';
+import 'package:findora/features/search/view/findora_index_settings_page.dart';
 import 'package:findora/core/di/providers.dart';
 import 'package:findora/core/protocol/worker_protocol.dart';
 import 'package:findora/core/services/application_services.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -28,6 +30,10 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('tools-locations-control')), findsOneWidget);
     expect(find.byKey(const Key('tools-failures-control')), findsOneWidget);
+    expect(
+      find.byKey(const Key('tools-index-settings-control')),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('tools-reindex-control')), findsOneWidget);
     expect(find.text('Locations'), findsOneWidget);
     expect(find.text('Failures'), findsOneWidget);
@@ -35,6 +41,30 @@ void main() {
     expect(find.byKey(const Key('last-index-duration')), findsOneWidget);
     expect(find.text('Search: 0 results in —'), findsOneWidget);
     expect(find.text('Page 0 of 0'), findsOneWidget);
+  });
+
+  testWidgets('Ctrl+F returns focus to the search input', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [indexSearchWorkerProvider.overrideWithValue(_IdleWorker())],
+        child: const FindoraApp(),
+      ),
+    );
+    await tester.pump();
+
+    final searchInput = find.byKey(const Key('search-input'));
+    final searchFocusNode = tester.widget<TextField>(searchInput).focusNode!;
+    await tester.pump();
+    expect(searchFocusNode.hasFocus, isTrue);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+
+    expect(searchFocusNode.hasFocus, isTrue);
   });
 
   testWidgets('locations page returns to search with its back button', (
@@ -57,6 +87,30 @@ void main() {
     await tester.tap(find.byKey(const Key('back-to-search-control')));
     await tester.pumpAndSettle();
     expect(find.byType(FindoraSearchPage), findsOneWidget);
+  });
+
+  testWidgets('index settings opens from the tools menu', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [indexSearchWorkerProvider.overrideWithValue(_IdleWorker())],
+        child: const FindoraApp(),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('tools-navigation-control')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tools-index-settings-control')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FindoraIndexSettingsPage), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    expect(
+      find.byKey(const Key('save-index-settings-control')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Findora app renders the failures page', (

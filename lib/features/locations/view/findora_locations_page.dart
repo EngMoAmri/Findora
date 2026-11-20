@@ -5,6 +5,7 @@ import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/core/theme/findora_theme.dart';
 import 'package:findora/features/search/view/app_controller.dart';
 import 'package:findora/features/search/view/findora_failures_page.dart';
+import 'package:findora/features/search/view/findora_index_settings_page.dart';
 import 'package:findora/features/search/view/widgets/footer.dart';
 import 'package:findora/features/search/view/widgets/header.dart';
 
@@ -37,6 +38,13 @@ class FindoraLocationsPage extends ConsumerWidget {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => const FindoraFailuresPage(),
+                    ),
+                  );
+                },
+                onIndexSettingsPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const FindoraIndexSettingsPage(),
                     ),
                   );
                 },

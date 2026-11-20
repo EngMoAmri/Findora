@@ -5,7 +5,7 @@ import 'package:findora/core/theme/findora_theme.dart';
 
 enum FindoraHeaderSection { file, tools, help }
 
-enum _ToolMenuAction { locations, failures, reindex }
+enum _ToolMenuAction { locations, failures, indexSettings, reindex }
 
 class FindoraHeader extends StatelessWidget {
   const FindoraHeader({
@@ -13,6 +13,7 @@ class FindoraHeader extends StatelessWidget {
     this.onFilePressed,
     this.onLocationsPressed,
     this.onFailuresPressed,
+    this.onIndexSettingsPressed,
     this.onReindexPressed,
     super.key,
   });
@@ -21,6 +22,7 @@ class FindoraHeader extends StatelessWidget {
   final VoidCallback? onFilePressed;
   final VoidCallback? onLocationsPressed;
   final VoidCallback? onFailuresPressed;
+  final VoidCallback? onIndexSettingsPressed;
   final VoidCallback? onReindexPressed;
 
   @override
@@ -180,6 +182,8 @@ class FindoraHeader extends StatelessWidget {
                                 onLocationsPressed?.call();
                               case _ToolMenuAction.failures:
                                 onFailuresPressed?.call();
+                              case _ToolMenuAction.indexSettings:
+                                onIndexSettingsPressed?.call();
                               case _ToolMenuAction.reindex:
                                 onReindexPressed?.call();
                             }
@@ -200,6 +204,16 @@ class FindoraHeader extends StatelessWidget {
                                   child: const _ToolMenuEntry(
                                     icon: Icons.warning_amber_rounded,
                                     label: 'Failures',
+                                  ),
+                                ),
+                                PopupMenuItem<_ToolMenuAction>(
+                                  key: const Key(
+                                    'tools-index-settings-control',
+                                  ),
+                                  value: _ToolMenuAction.indexSettings,
+                                  child: const _ToolMenuEntry(
+                                    icon: Icons.tune_rounded,
+                                    label: 'Index settings',
                                   ),
                                 ),
                                 const PopupMenuDivider(height: 8),

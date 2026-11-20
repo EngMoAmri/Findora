@@ -1,3 +1,4 @@
+import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/features/search/domain/persisted_index_snapshot.dart';
 
 abstract interface class IndexCacheRepository {
@@ -7,6 +8,8 @@ abstract interface class IndexCacheRepository {
     required List<String> selectedRootPaths,
     required int savedAtEpochMs,
   });
+
+  Future<void> saveIndexSettings(IndexSettings settings);
 
   Future<void> removeRoots(Iterable<String> rootPaths);
 

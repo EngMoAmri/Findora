@@ -44,6 +44,11 @@ void main() {
           runId: 7,
         ),
       ],
+      settings: models.IndexSettings(
+        skipHiddenFiles: false,
+        excludedDirectoryNames: const <String>['generated'],
+        excludedFileExtensions: const <String>['bak'],
+      ),
       metadata: const PersistedIndexMetadata(
         lastIndexedAtEpochMs: 2000,
         lastIndexDurationMs: 12,
@@ -63,6 +68,9 @@ void main() {
     expect(restored.accessFailures.single.path, '$root/private');
     expect(restored.metadata.lastIndexRunId, 7);
     expect(restored.metadata.indexGeneration, 3);
+    expect(restored.settings.skipHiddenFiles, isFalse);
+    expect(restored.settings.excludedDirectoryNames, <String>['generated']);
+    expect(restored.settings.excludedFileExtensions, <String>['bak']);
     expect(restored.fileRecordCount, 1);
   });
 

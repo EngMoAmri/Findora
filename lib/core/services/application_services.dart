@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:watcher/watcher.dart';
+
 import '../models/domain_models.dart';
 import '../protocol/worker_protocol.dart';
 
@@ -86,6 +88,19 @@ class SystemClock implements Clock {
 /// Provides host file-system checks without exposing `dart:io` to UI widgets.
 abstract interface class FileSystem {
   Future<bool> directoryExists(String path);
+}
+
+/// Watches selected roots for filesystem changes.
+abstract interface class FileChangeWatcher {
+  Stream<WatchEvent> watch(String rootPath);
+}
+
+final class NativeFileChangeWatcher implements FileChangeWatcher {
+  const NativeFileChangeWatcher();
+
+  @override
+  Stream<WatchEvent> watch(String rootPath) =>
+      DirectoryWatcher(rootPath).events;
 }
 
 class LocalFileSystem implements FileSystem {

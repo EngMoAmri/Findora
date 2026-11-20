@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:watcher/watcher.dart';
 
 import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/core/path/path_policy.dart';
@@ -36,6 +37,10 @@ final class AppController extends Notifier<FindoraState> {
   int _indexGeneration = 0;
   int _latestSearchRequestId = 0;
   Timer? _searchDebounce;
+  Timer? _fileChangeDebounce;
+  final List<StreamSubscription<WatchEvent>> _fileWatchSubscriptions =
+      <StreamSubscription<WatchEvent>>[];
+  bool _pendingFileRefresh = false;
   Future<void>? _initialization;
   Future<void> _persistenceQueue = Future<void>.value();
   late final IndexCacheRepository _cacheRepository;
@@ -53,6 +58,8 @@ final class AppController extends Notifier<FindoraState> {
     ref.onDispose(() {
       _isDisposed = true;
       _searchDebounce?.cancel();
+      _fileChangeDebounce?.cancel();
+      unawaited(_stopFileWatchers());
       unawaited(_eventSubscription.cancel());
       _worker.dispose();
     });
@@ -80,6 +87,7 @@ final class AppController extends Notifier<FindoraState> {
     state = state.copyWith(
       selectedRootPaths: snapshot.selectedRootPaths,
       fileRecordCount: snapshot.fileRecordCount,
+      indexSettings: snapshot.settings,
       indexState: IndexState(
         status: hasCompletedIndex
             ? snapshot.accessFailures.isEmpty
@@ -109,11 +117,104 @@ final class AppController extends Notifier<FindoraState> {
     } on Object catch (_) {
       _markWorkerFailure('Unable to restore the indexing worker.');
     }
+
+    await _restartFileWatchers(snapshot.selectedRootPaths);
+    if (!_isDisposed) {
+      state = state.copyWith(isInitializing: false);
+    }
   }
 
   Future<void> _waitUntilInitialized() async {
     final initialization = _initialization;
     if (initialization != null) await initialization;
+  }
+
+  Future<void> _restartFileWatchers(Iterable<String> roots) async {
+    await _stopFileWatchers();
+    if (_isDisposed) return;
+
+    final watcher = ref.read(fileChangeWatcherProvider);
+    for (final rootPath in roots) {
+      try {
+        final subscription = watcher
+            .watch(rootPath)
+            .listen(_onFileSystemChange, onError: (_, __) {});
+        _fileWatchSubscriptions.add(subscription);
+      } on Object {
+        // A root can disappear after it was selected. The next index run
+        // still reports that access problem without interrupting the session.
+      }
+    }
+  }
+
+  Future<void> _stopFileWatchers() async {
+    final subscriptions = List<StreamSubscription<WatchEvent>>.from(
+      _fileWatchSubscriptions,
+    );
+    _fileWatchSubscriptions.clear();
+    await Future.wait(
+      subscriptions.map((subscription) => subscription.cancel()),
+    );
+  }
+
+  void _onFileSystemChange(WatchEvent event) {
+    if (_isDisposed) return;
+    if (event.type == ChangeType.REMOVE) {
+      _removeDisplayedResultsUnder(event.path);
+    }
+
+    _fileChangeDebounce?.cancel();
+    _fileChangeDebounce = Timer(const Duration(milliseconds: 750), () {
+      if (_isDisposed) return;
+      if (_activeIndexRunId != null) {
+        _pendingFileRefresh = true;
+        return;
+      }
+      unawaited(reindex());
+    });
+  }
+
+  void _removeDisplayedResultsUnder(String changedPath) {
+    String normalizedPath;
+    try {
+      normalizedPath = _pathPolicy.normalizeRoot(changedPath);
+    } on ArgumentError {
+      return;
+    }
+
+    final remaining = state.orderedResults
+        .where(
+          (result) =>
+              !_pathPolicy.isWithin(result.record.absolutePath, normalizedPath),
+        )
+        .toList(growable: false);
+    if (remaining.length == state.orderedResults.length) return;
+
+    final previous = state.searchState;
+    state = state.copyWith(
+      orderedResults: remaining,
+      currentPageIndex: 0,
+      selectedResultId: null,
+      searchState: SearchState(
+        requestId: previous.requestId,
+        status: previous.status,
+        elapsedMs: previous.elapsedMs,
+        totalCount: remaining.length,
+        warning: previous.warning,
+        error: previous.error,
+      ),
+    );
+  }
+
+  void _schedulePendingFileRefresh() {
+    if (!_pendingFileRefresh || _isDisposed) return;
+    _pendingFileRefresh = false;
+    _fileChangeDebounce?.cancel();
+    _fileChangeDebounce = Timer(const Duration(milliseconds: 100), () {
+      if (!_isDisposed && _activeIndexRunId == null) {
+        unawaited(reindex());
+      }
+    });
   }
 
   Future<void> _enqueuePersistence(Future<void> Function() write) {
@@ -128,6 +229,20 @@ final class AppController extends Notifier<FindoraState> {
         () => _cacheRepository.saveCompletedIndex(snapshot),
       ).catchError((Object _) {}),
     );
+  }
+
+  /// Saves new index rules and refreshes the selected roots with them.
+  Future<void> updateIndexSettings(IndexSettings settings) async {
+    await _waitUntilInitialized();
+    if (_isDisposed || settings == state.indexSettings) return;
+
+    state = state.copyWith(indexSettings: settings);
+    try {
+      await _cacheRepository.saveIndexSettings(settings);
+    } on Object {
+      // The in-memory settings remain usable for this session.
+    }
+    await reindex();
   }
 
   /// Opens the native folder chooser and atomically admits one accessible root.
@@ -163,6 +278,7 @@ final class AppController extends Notifier<FindoraState> {
         selectedRootPaths: admission.selectedRootPaths,
         locationError: null,
       );
+      await _restartFileWatchers(admission.selectedRootPaths);
       await _enqueuePersistence(
         () => _cacheRepository.saveSelectedLocations(
           selectedRootPaths: admission.selectedRootPaths,
@@ -208,6 +324,7 @@ final class AppController extends Notifier<FindoraState> {
       ),
       locationError: null,
     );
+    await _restartFileWatchers(removal.selectedRootPaths);
 
     try {
       await _enqueuePersistence(
@@ -241,6 +358,7 @@ final class AppController extends Notifier<FindoraState> {
   Future<void> reindex() async {
     await _waitUntilInitialized();
     if (_isDisposed) return;
+    _pendingFileRefresh = false;
     final priorRun = _activeIndexRunId;
     if (priorRun != null) {
       try {
@@ -270,6 +388,7 @@ final class AppController extends Notifier<FindoraState> {
         StartIndexCommand(
           runId: runId,
           roots: roots,
+          settings: state.indexSettings,
           priorRecordsByRoot: _acceptedPartitions,
         ),
       );
@@ -448,6 +567,38 @@ final class AppController extends Notifier<FindoraState> {
     state = state.copyWith(lastActionResult: result.succeeded ? null : result);
   }
 
+  void _refreshCurrentSearch() {
+    final query = state.query;
+    final validation = validateSearchQuery(query);
+    if (validation.kind != QueryValidationKind.valid) {
+      if (validation.kind == QueryValidationKind.empty &&
+          state.orderedResults.isNotEmpty) {
+        state = state.copyWith(
+          orderedResults: const <SearchResult>[],
+          currentPageIndex: 0,
+          selectedResultId: null,
+          searchState: SearchState(requestId: ++_latestSearchRequestId),
+        );
+      }
+      return;
+    }
+
+    _searchDebounce?.cancel();
+    final requestId = ++_latestSearchRequestId;
+    final previous = state.searchState;
+    state = state.copyWith(
+      searchState: SearchState(
+        requestId: requestId,
+        status: SearchStatus.waiting,
+        elapsedMs: previous.elapsedMs,
+        totalCount: previous.totalCount,
+      ),
+    );
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+      unawaited(_dispatchSearch(requestId, query));
+    });
+  }
+
   Future<void> _dispatchSearch(int requestId, String query) async {
     if (_isDisposed ||
         requestId != _latestSearchRequestId ||
@@ -565,6 +716,7 @@ final class AppController extends Notifier<FindoraState> {
         selectedRootPaths: state.selectedRootPaths,
         partitions: _acceptedPartitions,
         accessFailures: event.accessFailures,
+        settings: state.indexSettings,
         metadata: PersistedIndexMetadata(
           lastIndexedAtEpochMs: ref
               .read(clockProvider)
@@ -580,6 +732,8 @@ final class AppController extends Notifier<FindoraState> {
         ),
       ),
     );
+    _refreshCurrentSearch();
+    _schedulePendingFileRefresh();
   }
 
   void _acceptCancellation(IndexCancelledEvent event) {

@@ -39,6 +39,7 @@ final class StartIndexCommand extends WorkerCommand {
     required this.runId,
     required List<String> roots,
     required Map<String, RootIndexPartition> priorRecordsByRoot,
+    required this.settings,
   }) : roots = List<String>.unmodifiable(roots),
        priorRecordsByRoot = Map<String, RootIndexPartition>.unmodifiable(
          Map<String, RootIndexPartition>.from(priorRecordsByRoot),
@@ -53,6 +54,7 @@ final class StartIndexCommand extends WorkerCommand {
   final int runId;
   final List<String> roots;
   final Map<String, RootIndexPartition> priorRecordsByRoot;
+  final IndexSettings settings;
 
   @override
   String get type => typeName;
@@ -62,6 +64,7 @@ final class StartIndexCommand extends WorkerCommand {
     ..addAll(<String, Object?>{
       'runId': runId,
       'roots': roots.toList(growable: false),
+      'settings': settings.toDto(),
       'priorRecordsByRoot': priorRecordsByRoot.map(
         (root, partition) => MapEntry<String, Object?>(root, partition.toDto()),
       ),
@@ -81,6 +84,9 @@ final class StartIndexCommand extends WorkerCommand {
     return StartIndexCommand(
       runId: _int(dto, 'runId'),
       roots: _stringList(dto, 'roots'),
+      settings: dto['settings'] is Map
+          ? IndexSettings.fromDto(_map(dto['settings'], 'settings'))
+          : IndexSettings(),
       priorRecordsByRoot: partitions,
     );
   }

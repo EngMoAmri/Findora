@@ -16,67 +16,120 @@ class FindoraFooter extends StatelessWidget {
     final pageCount = (state.orderedResults.length + 99) ~/ 100;
     final displayedPage = pageCount == 0 ? 0 : state.currentPageIndex + 1;
 
+    final processing =
+        state.isInitializing ||
+        indexState.status == IndexStatus.running ||
+        searchState.status == SearchStatus.waiting ||
+        searchState.status == SearchStatus.searching;
+
+    return SizedBox(
+      width: double.infinity,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (processing)
+            _FooterProcessIndicator(
+              initializing: state.isInitializing,
+              indexing: indexState.status == IndexStatus.running,
+              searching:
+                  searchState.status == SearchStatus.waiting ||
+                  searchState.status == SearchStatus.searching,
+            ),
+          Semantics(
+            label:
+                'Indexing progress, access failures, search summary, and pages',
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(16, 9, 16, 12),
+              decoration: const BoxDecoration(
+                color: Color(0x66140A27),
+                border: Border(top: BorderSide(color: FindoraColors.line)),
+              ),
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  final compact = constraints.maxWidth < 900;
+                  final content = <Widget>[
+                    _FooterItem(
+                      icon: running ? Icons.more_horiz : Icons.blur_on_rounded,
+                      iconColor: FindoraColors.lavender,
+                      child: Text(
+                        running
+                            ? 'Indexing: ${indexState.completedRoots} of ${indexState.totalRoots} locations · '
+                                  '${_compactCount(indexState.recordsCreated)} files'
+                            : '${_compactCount(state.fileRecordCount)} file records',
+                        key: const Key('index-progress'),
+                      ),
+                    ),
+                    const _FooterDivider(),
+                    _IndexSummary(indexState: indexState),
+                    const _FooterDivider(),
+                    _FooterItem(
+                      icon: Icons.manage_search_rounded,
+                      iconColor: FindoraColors.lavender,
+                      child: Text(
+                        _searchSummary(searchState),
+                        key: const Key('search-summary'),
+                      ),
+                    ),
+                    Text(
+                      'Page $displayedPage of $pageCount',
+                      key: const Key('page-summary'),
+                      style: const TextStyle(fontSize: 0, height: 0),
+                    ),
+                  ];
+                  return compact
+                      ? Wrap(
+                          spacing: 13,
+                          runSpacing: 10,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: content,
+                        )
+                      : Row(
+                          children: <Widget>[
+                            Expanded(child: content.first),
+                            ...content.skip(1),
+                          ],
+                        );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FooterProcessIndicator extends StatelessWidget {
+  const _FooterProcessIndicator({
+    required this.initializing,
+    required this.indexing,
+    required this.searching,
+  });
+
+  final bool initializing;
+  final bool indexing;
+  final bool searching;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = initializing
+        ? 'Loading Findora data'
+        : indexing && searching
+        ? 'Indexing and searching in progress'
+        : indexing
+        ? 'Indexing in progress'
+        : 'Searching in progress';
     return Semantics(
-      label: 'Indexing progress, access failures, search summary, and pages',
-      child: Container(
+      label: label,
+      liveRegion: true,
+      child: const SizedBox(
         width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(16, 9, 16, 12),
-        decoration: const BoxDecoration(
-          color: Color(0x66140A27),
-          border: Border(top: BorderSide(color: FindoraColors.line)),
-        ),
-        child: LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints constraints) {
-            final compact = constraints.maxWidth < 900;
-            final content = <Widget>[
-              _FooterItem(
-                icon: running ? Icons.more_horiz : Icons.blur_on_rounded,
-                iconColor: FindoraColors.lavender,
-                child: Text(
-                  running
-                      ? 'Indexing: ${indexState.completedRoots} of ${indexState.totalRoots} locations · '
-                            '${indexState.entriesExamined} entries · ${indexState.recordsCreated} files'
-                      : '${indexState.entriesExamined} entries examined · ${state.fileRecordCount} file records',
-                  key: const Key('index-progress'),
-                ),
-              ),
-              const _FooterDivider(),
-              _IndexSummary(indexState: indexState),
-              if (indexState.accessFailures.isNotEmpty) ...[
-                const _FooterDivider(),
-                _AccessFailuresIndicator(
-                  count: indexState.accessFailures.length,
-                ),
-              ],
-              const _FooterDivider(),
-              _FooterItem(
-                icon: Icons.manage_search_rounded,
-                iconColor: FindoraColors.lavender,
-                child: Text(
-                  _searchSummary(searchState),
-                  key: const Key('search-summary'),
-                ),
-              ),
-              Text(
-                'Page $displayedPage of $pageCount',
-                key: const Key('page-summary'),
-                style: const TextStyle(fontSize: 0, height: 0),
-              ),
-            ];
-            return compact
-                ? Wrap(
-                    spacing: 13,
-                    runSpacing: 10,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: content,
-                  )
-                : Row(
-                    children: <Widget>[
-                      Expanded(child: content.first),
-                      ...content.skip(1),
-                    ],
-                  );
-          },
+        height: 3,
+        child: LinearProgressIndicator(
+          backgroundColor: FindoraColors.panel,
+          color: FindoraColors.orange,
+          minHeight: 3,
         ),
       ),
     );
@@ -116,27 +169,6 @@ class _IndexSummary extends StatelessWidget {
             style: const TextStyle(color: FindoraColors.muted, fontSize: 12),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _AccessFailuresIndicator extends StatelessWidget {
-  const _AccessFailuresIndicator({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: 'Access failures: $count',
-      child: Semantics(
-        label: 'Access failures: $count',
-        child: const Icon(
-          Icons.warning_amber_rounded,
-          color: FindoraColors.orange,
-          size: 21,
-        ),
       ),
     );
   }
@@ -185,16 +217,20 @@ class _FooterDivider extends StatelessWidget {
 
 String _indexElapsedLabel(int? elapsedMs) {
   if (elapsedMs == null) return 'Last index: —';
-  if (elapsedMs < 1000) return 'Last index: $elapsedMs ms';
+  return 'Last index: ${_formatElapsed(elapsedMs)}';
+}
 
-  final seconds = elapsedMs / 1000;
-  if (seconds < 60) {
-    return 'Last index: ${seconds.toStringAsFixed(seconds < 10 ? 2 : 1)} s';
-  }
+String _formatElapsed(int milliseconds) {
+  if (milliseconds < 1000) return '$milliseconds ms';
+  if (milliseconds < 60000) return '${milliseconds ~/ 1000} sec';
+  if (milliseconds < 3600000) return '${milliseconds ~/ 60000} min';
+  return '${milliseconds ~/ 3600000} hr';
+}
 
-  final minutes = elapsedMs ~/ 60000;
-  final remainingSeconds = (elapsedMs % 60000) / 1000;
-  return 'Last index: ${minutes}m ${remainingSeconds.toStringAsFixed(1)}s';
+String _compactCount(int count) {
+  if (count < 1000) return '$count';
+  if (count < 1000000) return '${(count / 1000).toStringAsFixed(0)}K';
+  return '${(count / 1000000).toStringAsFixed(count < 10000000 ? 1 : 0)}M';
 }
 
 String _indexStatusLabel(IndexStatus status) => switch (status) {
@@ -206,6 +242,8 @@ String _indexStatusLabel(IndexStatus status) => switch (status) {
 };
 
 String _searchSummary(SearchState state) {
-  final duration = state.elapsedMs == null ? '—' : '${state.elapsedMs} ms';
-  return 'Search: ${state.totalCount} results in $duration';
+  final duration = state.elapsedMs == null
+      ? '—'
+      : _formatElapsed(state.elapsedMs!);
+  return 'Search: ${_compactCount(state.totalCount)} results in $duration';
 }

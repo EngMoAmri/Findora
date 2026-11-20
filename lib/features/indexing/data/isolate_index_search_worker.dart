@@ -335,6 +335,7 @@ final class _WorkerRuntime {
       final traversal = await _traverseRoot(
         run: run,
         rootPath: rootPath,
+        settings: run.command.settings,
         priorRecordsByAbsolutePath: priorPartition.recordsByAbsolutePath,
         failures: accessFailures,
         reportedFailurePaths: reportedFailurePaths,
@@ -399,6 +400,7 @@ final class _WorkerRuntime {
   Future<_RootTraversal> _traverseRoot({
     required _PendingIndexRun run,
     required String rootPath,
+    required IndexSettings settings,
     required Map<String, FileRecord> priorRecordsByAbsolutePath,
     required List<AccessFailure> failures,
     required Set<String> reportedFailurePaths,
@@ -425,63 +427,89 @@ final class _WorkerRuntime {
     }
 
     try {
-      final entities = Directory(rootPath)
-          .list(recursive: true, followLinks: false)
-          .handleError((Object error, StackTrace stackTrace) {
-            recordFailure(error, rootPath);
-          });
-      await for (final entity in entities) {
+      final pendingDirectories = <String>[rootPath];
+      while (pendingDirectories.isNotEmpty) {
         if (!_isCurrent(run) || run.cancelled) break;
-        entriesExamined++;
-
-        final entityPath = _pathPolicy.normalizeRoot(entity.path);
-        if (deniedPaths.any(
-          (deniedPath) => _pathPolicy.isWithin(entityPath, deniedPath),
-        )) {
-          continue;
-        }
-
+        final directoryPath = pendingDirectories.removeLast();
         try {
-          // `stat` reads only filesystem metadata. `followLinks: false` keeps
-          // links out of both the regular-file set and recursive traversal.
-          final type = await FileSystemEntity.type(
-            entityPath,
-            followLinks: false,
-          );
-          if (type != FileSystemEntityType.file) continue;
-          final metadata = await File(entityPath).stat();
-          metadataReads++;
-          final priorRecord = priorRecordsByAbsolutePath[entityPath];
-          final fingerprint = FileFingerprint(
-            sizeBytes: metadata.size,
-            modifiedAtEpochMs: metadata.modified.millisecondsSinceEpoch,
-          );
-          if (priorRecord != null) {
-            fingerprintComparisons++;
-            if (fingerprint.matches(priorRecord)) {
-              recordsByAbsolutePath[entityPath] = priorRecord;
+          await for (final entity in Directory(
+            directoryPath,
+          ).list(recursive: false, followLinks: false)) {
+            if (!_isCurrent(run) || run.cancelled) break;
+            entriesExamined++;
+
+            final entityPath = _pathPolicy.normalizeRoot(entity.path);
+            if (deniedPaths.any(
+              (deniedPath) => _pathPolicy.isWithin(entityPath, deniedPath),
+            )) {
               continue;
             }
-          }
-          changedRecordsCreated++;
 
-          final extension = p
-              .extension(entityPath)
-              .replaceFirst(RegExp(r'^\.'), '');
-          final name = p.basename(entityPath);
-          recordsByAbsolutePath[entityPath] = FileRecord(
-            id: entityPath,
-            rootPath: rootPath,
-            absolutePath: entityPath,
-            name: name,
-            extension: extension,
-            fileType: extension.isEmpty ? 'File' : extension.toUpperCase(),
-            directoryPath: p.dirname(entityPath),
-            sizeBytes: metadata.size,
-            modifiedAtEpochMs: metadata.modified.millisecondsSinceEpoch,
-          );
+            try {
+              final type = await FileSystemEntity.type(
+                entityPath,
+                followLinks: false,
+              );
+              if (type == FileSystemEntityType.directory) {
+                final directoryName = p.basename(entityPath).toLowerCase();
+                if (settings.skipHiddenDirectories &&
+                    directoryName.startsWith('.')) {
+                  continue;
+                }
+                if (settings.excludedDirectoryNames.contains(directoryName)) {
+                  continue;
+                }
+                pendingDirectories.add(entityPath);
+                continue;
+              }
+              if (type != FileSystemEntityType.file) continue;
+
+              final fileName = p.basename(entityPath);
+              if (settings.skipHiddenFiles && fileName.startsWith('.')) {
+                continue;
+              }
+              final extension = p
+                  .extension(entityPath)
+                  .replaceFirst(RegExp(r'^\.'), '')
+                  .toLowerCase();
+              if (settings.excludedFileExtensions.contains(extension)) {
+                continue;
+              }
+
+              final metadata = await File(entityPath).stat();
+              metadataReads++;
+              final priorRecord = priorRecordsByAbsolutePath[entityPath];
+              final fingerprint = FileFingerprint(
+                sizeBytes: metadata.size,
+                modifiedAtEpochMs: metadata.modified.millisecondsSinceEpoch,
+              );
+              if (priorRecord != null) {
+                fingerprintComparisons++;
+                if (fingerprint.matches(priorRecord)) {
+                  recordsByAbsolutePath[entityPath] = priorRecord;
+                  continue;
+                }
+              }
+              changedRecordsCreated++;
+
+              final name = p.basename(entityPath);
+              recordsByAbsolutePath[entityPath] = FileRecord(
+                id: entityPath,
+                rootPath: rootPath,
+                absolutePath: entityPath,
+                name: name,
+                extension: extension,
+                fileType: extension.isEmpty ? 'File' : extension.toUpperCase(),
+                directoryPath: p.dirname(entityPath),
+                sizeBytes: metadata.size,
+                modifiedAtEpochMs: metadata.modified.millisecondsSinceEpoch,
+              );
+            } on FileSystemException catch (error) {
+              recordFailure(error, entityPath);
+            }
+          }
         } on FileSystemException catch (error) {
-          recordFailure(error, entityPath);
+          recordFailure(error, directoryPath);
         }
       }
     } on FileSystemException catch (error) {

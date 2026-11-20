@@ -11,7 +11,6 @@ class SearchResultsSurface extends StatelessWidget {
     required this.state,
     required this.page,
     required this.formatter,
-    required this.notice,
     required this.resultsFocusNode,
     required this.onSelectResult,
     required this.onInvokeFileAction,
@@ -21,7 +20,6 @@ class SearchResultsSurface extends StatelessWidget {
   final FindoraState state;
   final ResultsPageViewModel page;
   final ResultValueFormatter formatter;
-  final String? notice;
   final FocusNode resultsFocusNode;
   final ValueChanged<String> onSelectResult;
   final Future<void> Function(FileAction action, SearchResult result)
@@ -36,15 +34,7 @@ class SearchResultsSurface extends StatelessWidget {
         border: Border.all(color: FindoraColors.line, width: 1.2),
       ),
       clipBehavior: Clip.antiAlias,
-      child: notice != null
-          ? Padding(
-              padding: const EdgeInsets.all(18),
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: Text(notice!, key: const Key('application-notice')),
-              ),
-            )
-          : state.orderedResults.isEmpty
+      child: state.orderedResults.isEmpty
           ? const EmptyResultsTable()
           : ResultsView(
               page: page,

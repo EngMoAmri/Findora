@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import 'package:findora/core/database/findora_database.dart';
@@ -18,6 +20,7 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
   static const _changedRecordsCreatedKey = 'changedRecordsCreated';
   static const _persistenceElapsedKey = 'persistenceElapsedMs';
   static const _schemaVersionKey = 'schemaVersion';
+  static const _indexSettingsKey = 'indexSettings';
 
   final FindoraDatabase _database;
 
@@ -64,6 +67,7 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
         ),
     };
     final metadata = _metadataFromRows(metadataRows);
+    final settings = _settingsFromRows(metadataRows);
     final accessFailures = failureRows
         .map(
           (row) => models.AccessFailure(
@@ -78,6 +82,7 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
       selectedRootPaths: roots,
       partitions: partitions,
       accessFailures: accessFailures,
+      settings: settings,
       metadata: metadata,
     );
   }
@@ -114,6 +119,19 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
             );
       }
     });
+  }
+
+  @override
+  Future<void> saveIndexSettings(models.IndexSettings settings) async {
+    await _database
+        .into(_database.indexMetadata)
+        .insert(
+          IndexMetadataCompanion.insert(
+            key: _indexSettingsKey,
+            value: jsonEncode(settings.toDto()),
+          ),
+          mode: InsertMode.insertOrReplace,
+        );
   }
 
   @override
@@ -266,6 +284,25 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
   @override
   Future<void> close() => _database.close();
 
+  models.IndexSettings _settingsFromRows(List<IndexMetadataData> rows) {
+    final value = rows
+        .where((row) => row.key == _indexSettingsKey)
+        .map((row) => row.value)
+        .firstOrNull;
+    if (value == null) return models.IndexSettings();
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is Map) {
+        return models.IndexSettings.fromDto(
+          Map<Object?, Object?>.from(decoded),
+        );
+      }
+    } on FormatException {
+      // Fall back to defaults when settings are corrupt.
+    }
+    return models.IndexSettings();
+  }
+
   PersistedIndexMetadata _metadataFromRows(List<IndexMetadataData> rows) {
     final values = <String, String>{for (final row in rows) row.key: row.value};
     int? parseOptional(String key) {
@@ -304,6 +341,7 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
       _fingerprintComparisonsKey: metadata.fingerprintComparisons.toString(),
       _changedRecordsCreatedKey: metadata.changedRecordsCreated.toString(),
       _persistenceElapsedKey: metadata.persistenceElapsedMs.toString(),
+      _indexSettingsKey: jsonEncode(snapshot.settings.toDto()),
       if (metadata.lastIndexedAtEpochMs != null)
         _lastIndexedAtKey: metadata.lastIndexedAtEpochMs.toString(),
       if (metadata.lastIndexDurationMs != null)

@@ -3,8 +3,25 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:findora/core/theme/findora_theme.dart';
 
+enum FindoraHeaderSection { file, tools, help }
+
+enum _ToolMenuAction { locations, failures, reindex }
+
 class FindoraHeader extends StatelessWidget {
-  const FindoraHeader({super.key});
+  const FindoraHeader({
+    this.selectedSection = FindoraHeaderSection.file,
+    this.onFilePressed,
+    this.onLocationsPressed,
+    this.onFailuresPressed,
+    this.onReindexPressed,
+    super.key,
+  });
+
+  final FindoraHeaderSection selectedSection;
+  final VoidCallback? onFilePressed;
+  final VoidCallback? onLocationsPressed;
+  final VoidCallback? onFailuresPressed;
+  final VoidCallback? onReindexPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -134,18 +151,80 @@ class FindoraHeader extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        _NavigationItem(
+                        _NavigationButton(
+                          key: const Key('file-navigation-control'),
                           icon: Icons.home_rounded,
                           label: 'File',
-                          selected: true,
+                          selected:
+                              selectedSection == FindoraHeaderSection.file,
+                          onPressed: onFilePressed,
                         ),
-                        _NavigationItem(
-                          icon: Icons.build_rounded,
-                          label: 'Tools',
+                        PopupMenuButton<_ToolMenuAction>(
+                          key: const Key('tools-navigation-control'),
+                          tooltip: 'Tools',
+                          position: PopupMenuPosition.under,
+                          offset: const Offset(0, 8),
+                          elevation: 12,
+                          surfaceTintColor: FindoraColors.panelLight,
+                          menuPadding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                            horizontal: 4,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: const BorderSide(color: FindoraColors.line),
+                          ),
+                          onSelected: (action) {
+                            switch (action) {
+                              case _ToolMenuAction.locations:
+                                onLocationsPressed?.call();
+                              case _ToolMenuAction.failures:
+                                onFailuresPressed?.call();
+                              case _ToolMenuAction.reindex:
+                                onReindexPressed?.call();
+                            }
+                          },
+                          itemBuilder: (BuildContext context) =>
+                              <PopupMenuEntry<_ToolMenuAction>>[
+                                PopupMenuItem<_ToolMenuAction>(
+                                  key: const Key('tools-locations-control'),
+                                  value: _ToolMenuAction.locations,
+                                  child: const _ToolMenuEntry(
+                                    icon: Icons.folder_open_rounded,
+                                    label: 'Locations',
+                                  ),
+                                ),
+                                PopupMenuItem<_ToolMenuAction>(
+                                  key: const Key('tools-failures-control'),
+                                  value: _ToolMenuAction.failures,
+                                  child: const _ToolMenuEntry(
+                                    icon: Icons.warning_amber_rounded,
+                                    label: 'Failures',
+                                  ),
+                                ),
+                                const PopupMenuDivider(height: 8),
+                                PopupMenuItem<_ToolMenuAction>(
+                                  key: const Key('tools-reindex-control'),
+                                  value: _ToolMenuAction.reindex,
+                                  child: const _ToolMenuEntry(
+                                    icon: Icons.sync_rounded,
+                                    label: 'Reindex',
+                                  ),
+                                ),
+                              ],
+                          child: _NavigationItem(
+                            icon: Icons.build_rounded,
+                            label: 'Tools',
+                            selected:
+                                selectedSection == FindoraHeaderSection.tools,
+                          ),
                         ),
-                        _NavigationItem(
+                        _NavigationButton(
+                          key: const Key('help-navigation-control'),
                           icon: Icons.help_outline_rounded,
                           label: 'Help',
+                          selected:
+                              selectedSection == FindoraHeaderSection.help,
                         ),
                       ],
                     ),
@@ -155,6 +234,52 @@ class FindoraHeader extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ToolMenuEntry extends StatelessWidget {
+  const _ToolMenuEntry({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: <Widget>[
+        Icon(icon, color: FindoraColors.orangeSoft, size: 21),
+        const SizedBox(width: 12),
+        Text(label),
+      ],
+    );
+  }
+}
+
+class _NavigationButton extends StatelessWidget {
+  const _NavigationButton({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    this.onPressed,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: onPressed != null,
+      label: label,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(8),
+        child: _NavigationItem(icon: icon, label: label, selected: selected),
       ),
     );
   }
@@ -174,7 +299,7 @@ class _NavigationItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(right: 28),
+      padding: const EdgeInsets.only(right: 28, top: 8, bottom: 8),
       child: Row(
         children: <Widget>[
           Icon(icon, color: FindoraColors.orange, size: 23),

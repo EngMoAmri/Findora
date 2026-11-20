@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/core/formatting/result_value_formatter.dart';
 import 'package:findora/features/search/view/app_controller.dart';
+import 'package:findora/features/locations/view/findora_locations_page.dart';
+import 'package:findora/features/search/view/findora_failures_page.dart';
 import 'package:findora/core/di/providers.dart';
 import 'package:findora/features/search/view/widgets/companion_panel.dart';
 import 'package:findora/features/search/view/widgets/footer.dart';
@@ -48,6 +50,18 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
     super.dispose();
   }
 
+  void _openLocations(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const FindoraLocationsPage()),
+    );
+  }
+
+  void _openFailures(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const FindoraFailuresPage()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<FindoraState>(appControllerProvider, (previous, next) {
@@ -85,7 +99,7 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
           ),
           _SelectLocationIntent: CallbackAction<_SelectLocationIntent>(
             onInvoke: (_) {
-              unawaited(controller.selectLocations());
+              _openLocations(context);
               return null;
             },
           ),
@@ -108,9 +122,12 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
               ),
               child: Column(
                 children: <Widget>[
-                  const FindoraHeader(),
+                  FindoraHeader(
+                    onLocationsPressed: () => _openLocations(context),
+                    onFailuresPressed: () => _openFailures(context),
+                    onReindexPressed: controller.reindex,
+                  ),
                   SearchToolbar(
-                    state: state,
                     controller: controller,
                     searchController: _searchController,
                     searchFocusNode: _searchFocusNode,

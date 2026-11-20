@@ -40,14 +40,12 @@ class FindoraFooter extends StatelessWidget {
                   key: const Key('index-progress'),
                 ),
               ),
+              const _FooterDivider(),
+              _IndexSummary(indexState: indexState),
               if (indexState.accessFailures.isNotEmpty) ...[
                 const _FooterDivider(),
-                _FooterItem(
-                  icon: Icons.warning_amber_rounded,
-                  iconColor: FindoraColors.orange,
-                  child: Text(
-                    'Access failures: ${indexState.accessFailures.length}',
-                  ),
+                _AccessFailuresIndicator(
+                  count: indexState.accessFailures.length,
                 ),
               ],
               const _FooterDivider(),
@@ -79,6 +77,65 @@ class FindoraFooter extends StatelessWidget {
                     ],
                   );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _IndexSummary extends StatelessWidget {
+  const _IndexSummary({required this.indexState});
+
+  final IndexState indexState;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = indexState.status;
+    final icon = switch (status) {
+      IndexStatus.running => Icons.sync_rounded,
+      IndexStatus.failed => Icons.error_outline_rounded,
+      IndexStatus.completedWithAccessFailures => Icons.warning_amber_rounded,
+      IndexStatus.idle || IndexStatus.completed => Icons.check_circle,
+    };
+    final iconColor = switch (status) {
+      IndexStatus.running || IndexStatus.failed => FindoraColors.orangeSoft,
+      IndexStatus.completedWithAccessFailures => FindoraColors.orange,
+      IndexStatus.idle || IndexStatus.completed => FindoraColors.green,
+    };
+
+    return Tooltip(
+      message: 'Index status: ${_indexStatusLabel(status)}',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon, color: iconColor, size: 22),
+          const SizedBox(width: 7),
+          Text(
+            _indexElapsedLabel(indexState.elapsedMs),
+            key: const Key('last-index-duration'),
+            style: const TextStyle(color: FindoraColors.muted, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccessFailuresIndicator extends StatelessWidget {
+  const _AccessFailuresIndicator({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Access failures: $count',
+      child: Semantics(
+        label: 'Access failures: $count',
+        child: const Icon(
+          Icons.warning_amber_rounded,
+          color: FindoraColors.orange,
+          size: 21,
         ),
       ),
     );
@@ -125,6 +182,28 @@ class _FooterDivider extends StatelessWidget {
     );
   }
 }
+
+String _indexElapsedLabel(int? elapsedMs) {
+  if (elapsedMs == null) return 'Last index: —';
+  if (elapsedMs < 1000) return 'Last index: $elapsedMs ms';
+
+  final seconds = elapsedMs / 1000;
+  if (seconds < 60) {
+    return 'Last index: ${seconds.toStringAsFixed(seconds < 10 ? 2 : 1)} s';
+  }
+
+  final minutes = elapsedMs ~/ 60000;
+  final remainingSeconds = (elapsedMs % 60000) / 1000;
+  return 'Last index: ${minutes}m ${remainingSeconds.toStringAsFixed(1)}s';
+}
+
+String _indexStatusLabel(IndexStatus status) => switch (status) {
+  IndexStatus.idle => 'Idle',
+  IndexStatus.running => 'Indexing',
+  IndexStatus.completed => 'Completed',
+  IndexStatus.completedWithAccessFailures => 'Completed with access failures',
+  IndexStatus.failed => 'Failed',
+};
 
 String _searchSummary(SearchState state) {
   final duration = state.elapsedMs == null ? '—' : '${state.elapsedMs} ms';

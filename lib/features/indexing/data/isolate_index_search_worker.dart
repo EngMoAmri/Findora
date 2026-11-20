@@ -1,0 +1,597 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:findora/core/models/domain_models.dart';
+import 'package:path/path.dart' as p;
+import 'package:findora/core/path/path_policy.dart';
+import 'package:findora/core/protocol/worker_protocol.dart';
+import 'package:findora/core/services/application_services.dart';
+import 'package:findora/core/search/search_evaluator.dart';
+
+const String _bootstrapType = 'workerBootstrap';
+const String _readyType = 'workerReady';
+
+/// A long-lived, isolate-backed transport for index and search commands.
+///
+/// The UI isolate exchanges only versioned DTO maps with the worker. The worker
+/// owns its mutable partition map; no collection of indexed records crosses
+/// back to the UI except an accepted indexing snapshot or search result event.
+final class IsolateIndexSearchWorker implements IndexSearchWorker {
+  IsolateIndexSearchWorker()
+    : _events = StreamController<WorkerEvent>.broadcast(sync: true);
+
+  final StreamController<WorkerEvent> _events;
+  final Completer<void> _exited = Completer<void>();
+
+  ReceivePort? _eventPort;
+  ReceivePort? _errorPort;
+  ReceivePort? _exitPort;
+  SendPort? _commandPort;
+  Future<void>? _starting;
+  bool _isShutdown = false;
+
+  @override
+  Stream<WorkerEvent> get events => _events.stream;
+
+  @override
+  Future<void> start() {
+    if (_isShutdown) {
+      return Future<void>.error(
+        StateError('A shut down IndexSearchWorker cannot be restarted.'),
+      );
+    }
+    if (_commandPort != null) return Future<void>.value();
+    return _starting ??= _spawn();
+  }
+
+  Future<void> _spawn() async {
+    final ready = Completer<void>();
+    final eventPort = ReceivePort();
+    final errorPort = ReceivePort();
+    final exitPort = ReceivePort();
+    _eventPort = eventPort;
+    _errorPort = errorPort;
+    _exitPort = exitPort;
+
+    eventPort.listen((Object? message) {
+      _handleWorkerMessage(message, ready);
+    });
+    errorPort.listen(_handleWorkerError);
+    exitPort.listen((Object? _) {
+      if (!ready.isCompleted) {
+        ready.completeError(
+          StateError('The index worker exited during startup.'),
+        );
+      }
+      if (!_exited.isCompleted) _exited.complete();
+    });
+
+    try {
+      await Isolate.spawn<Map<String, Object?>>(
+        workerIsolateBootstrap,
+        <String, Object?>{
+          'version': workerProtocolVersion,
+          'type': _bootstrapType,
+          'eventPort': eventPort.sendPort,
+        },
+        onError: errorPort.sendPort,
+        onExit: exitPort.sendPort,
+        errorsAreFatal: true,
+        debugName: 'findora-index-search-worker',
+      );
+      await ready.future;
+    } catch (_) {
+      _closePorts();
+      rethrow;
+    }
+  }
+
+  void _handleWorkerMessage(Object? message, Completer<void> ready) {
+    if (message is! Map) {
+      _emitTransportFailure('The worker sent a non-map message.');
+      return;
+    }
+    final dto = Map<Object?, Object?>.from(message);
+    final type = dto['type'];
+    if (type == _readyType) {
+      try {
+        _validateReadyMessage(dto);
+        _commandPort = dto['commandPort']! as SendPort;
+        if (!ready.isCompleted) ready.complete();
+      } on Object catch (error) {
+        if (!ready.isCompleted) ready.completeError(error);
+        _emitTransportFailure('The worker bootstrap response was invalid.');
+      }
+      return;
+    }
+
+    try {
+      _events.add(WorkerEvent.fromDto(dto));
+    } on Object catch (_) {
+      _emitTransportFailure('The worker sent an invalid protocol event.');
+    }
+  }
+
+  void _handleWorkerError(Object? error) {
+    final message = error is List && error.isNotEmpty
+        ? error.first.toString()
+        : error.toString();
+    _emitTransportFailure('The worker failed: $message');
+  }
+
+  void _emitTransportFailure(String message) {
+    if (!_events.isClosed) {
+      _events.add(
+        OperationFailedEvent(
+          operation: 'workerLifecycle',
+          errorKind: 'transport',
+          affectedPath: '<worker>',
+          message: message,
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<void> send(WorkerCommand command) async {
+    await start();
+    final commandPort = _commandPort;
+    if (commandPort == null) {
+      throw StateError('The index worker did not provide a command port.');
+    }
+    commandPort.send(command.toDto());
+  }
+
+  @override
+  Future<void> shutdown() async {
+    if (_isShutdown) return;
+    _isShutdown = true;
+
+    try {
+      if (_commandPort != null) {
+        _commandPort!.send(const ShutdownCommand().toDto());
+        await _exited.future;
+      } else if (_starting != null) {
+        try {
+          await _starting;
+          if (_commandPort != null) {
+            _commandPort!.send(const ShutdownCommand().toDto());
+            await _exited.future;
+          }
+        } on Object {
+          // Startup failures already produce an operation-failure event.
+        }
+      }
+    } finally {
+      _closePorts();
+      if (!_events.isClosed) await _events.close();
+    }
+  }
+
+  void _closePorts() {
+    _eventPort?.close();
+    _errorPort?.close();
+    _exitPort?.close();
+    _eventPort = null;
+    _errorPort = null;
+    _exitPort = null;
+    _commandPort = null;
+  }
+
+  @override
+  void dispose() {
+    unawaited(shutdown());
+  }
+}
+
+void _validateReadyMessage(Map<Object?, Object?> message) {
+  if (message['version'] != workerProtocolVersion ||
+      message['type'] != _readyType ||
+      message['commandPort'] is! SendPort) {
+    throw const FormatException('Invalid worker-ready message.');
+  }
+}
+
+/// Entry point for the worker isolate. Its argument is deliberately a sendable
+/// protocol map containing only a version, message type, and event [SendPort].
+void workerIsolateBootstrap(Map<String, Object?> bootstrap) {
+  if (bootstrap['version'] != workerProtocolVersion ||
+      bootstrap['type'] != _bootstrapType ||
+      bootstrap['eventPort'] is! SendPort) {
+    return;
+  }
+
+  final runtime = _WorkerRuntime(bootstrap['eventPort']! as SendPort);
+  runtime.start();
+}
+
+final class _WorkerRuntime {
+  _WorkerRuntime(this._eventPort);
+
+  final SendPort _eventPort;
+  final ReceivePort _commandReceiver = ReceivePort();
+  final Map<String, RootIndexPartition> _partitions =
+      <String, RootIndexPartition>{};
+  final Map<int, _PendingIndexRun> _pendingIndexRuns =
+      <int, _PendingIndexRun>{};
+  final PathPolicy _pathPolicy = PathPolicy();
+  bool _isShuttingDown = false;
+
+  void start() {
+    _commandReceiver.listen(_acceptCommand);
+    _eventPort.send(<String, Object?>{
+      'version': workerProtocolVersion,
+      'type': _readyType,
+      'commandPort': _commandReceiver.sendPort,
+    });
+  }
+
+  void _acceptCommand(Object? message) {
+    if (message is! Map) {
+      _sendProtocolFailure('A command must be a versioned map.');
+      return;
+    }
+
+    try {
+      final command = WorkerCommand.fromDto(
+        Map<Object?, Object?>.from(message),
+      );
+      switch (command) {
+        case StartIndexCommand():
+          _startIndex(command);
+        case CancelIndexCommand():
+          _cancelIndex(command);
+        case RemoveRootCommand():
+          _removeRoot(command);
+        case SearchCommand():
+          _search(command);
+        case ShutdownCommand():
+          _shutdown();
+      }
+    } on FormatException catch (error) {
+      _sendProtocolFailure(error.message);
+    } on ArgumentError catch (error) {
+      _sendProtocolFailure(error.message?.toString() ?? 'Invalid command.');
+    }
+  }
+
+  void _startIndex(StartIndexCommand command) {
+    final run = _PendingIndexRun(command);
+    _pendingIndexRuns[command.runId] = run;
+
+    // Starting on a later event-loop turn keeps the command receiver available
+    // while this run awaits filesystem metadata operations.
+    Timer.run(() => unawaited(_executeIndex(run)));
+  }
+
+  Future<void> _executeIndex(_PendingIndexRun run) async {
+    if (!_isCurrent(run)) return;
+
+    final stopwatch = Stopwatch()..start();
+    final totalRoots = run.command.roots.length;
+    final nextPartitions = <String, RootIndexPartition>{};
+    final accessFailures = <AccessFailure>[];
+    final reportedFailurePaths = <String>{};
+    var entriesExamined = 0;
+    var recordsCreated = 0;
+
+    _sendEvent(
+      IndexProgressEvent(
+        runId: run.command.runId,
+        completedRoots: 0,
+        totalRoots: totalRoots,
+        entriesExamined: entriesExamined,
+        recordsCreated: recordsCreated,
+      ),
+    );
+
+    for (var index = 0; index < totalRoots; index++) {
+      if (!_isCurrent(run) || run.cancelled) {
+        _finishCancelled(run);
+        return;
+      }
+
+      final rootPath = _pathPolicy.normalizeRoot(run.command.roots[index]);
+      final priorPartition =
+          run.command.priorRecordsByRoot[rootPath] ??
+          _partitions[rootPath] ??
+          RootIndexPartition(
+            rootPath: rootPath,
+            recordsByAbsolutePath: const <String, FileRecord>{},
+          );
+      final traversal = await _traverseRoot(
+        run: run,
+        rootPath: rootPath,
+        failures: accessFailures,
+        reportedFailurePaths: reportedFailurePaths,
+      );
+
+      if (!_isCurrent(run) || run.cancelled) {
+        _finishCancelled(run);
+        return;
+      }
+
+      entriesExamined += traversal.entriesExamined;
+      recordsCreated += traversal.recordsByAbsolutePath.length;
+      nextPartitions[rootPath] = _reconcileRoot(
+        rootPath: rootPath,
+        priorPartition: priorPartition,
+        scannedRecords: traversal.recordsByAbsolutePath,
+        deniedPaths: traversal.deniedPaths,
+      );
+      _sendEvent(
+        IndexProgressEvent(
+          runId: run.command.runId,
+          completedRoots: index + 1,
+          totalRoots: totalRoots,
+          entriesExamined: entriesExamined,
+          recordsCreated: recordsCreated,
+        ),
+      );
+    }
+
+    if (!_isCurrent(run) || run.cancelled) {
+      _finishCancelled(run);
+      return;
+    }
+
+    // A completed run publishes its entire replacement only after every root
+    // has been scanned and reconciled. A cancelled or superseded run never
+    // changes the worker-owned partitions.
+    _partitions
+      ..clear()
+      ..addAll(nextPartitions);
+    _pendingIndexRuns.remove(run.command.runId);
+    stopwatch.stop();
+    _sendEvent(
+      IndexCompletedEvent(
+        runId: run.command.runId,
+        partitions: nextPartitions,
+        accessFailures: accessFailures,
+        elapsedMs: stopwatch.elapsedMilliseconds,
+      ),
+    );
+  }
+
+  Future<_RootTraversal> _traverseRoot({
+    required _PendingIndexRun run,
+    required String rootPath,
+    required List<AccessFailure> failures,
+    required Set<String> reportedFailurePaths,
+  }) async {
+    final recordsByAbsolutePath = <String, FileRecord>{};
+    final deniedPaths = <String>{};
+    var entriesExamined = 0;
+
+    void recordFailure(Object error, [String? fallbackPath]) {
+      final failurePath = _failurePath(error, fallbackPath ?? rootPath);
+      deniedPaths.add(failurePath);
+      if (reportedFailurePaths.add(failurePath)) {
+        failures.add(
+          AccessFailure(
+            path: failurePath,
+            message: 'Unable to read filesystem metadata at this path.',
+            runId: run.command.runId,
+          ),
+        );
+      }
+    }
+
+    try {
+      final entities = Directory(rootPath)
+          .list(recursive: true, followLinks: false)
+          .handleError((Object error, StackTrace stackTrace) {
+            recordFailure(error, rootPath);
+          });
+      await for (final entity in entities) {
+        if (!_isCurrent(run) || run.cancelled) break;
+        entriesExamined++;
+
+        final entityPath = _pathPolicy.normalizeRoot(entity.path);
+        if (deniedPaths.any(
+          (deniedPath) => _pathPolicy.isWithin(entityPath, deniedPath),
+        )) {
+          continue;
+        }
+
+        try {
+          // `stat` reads only filesystem metadata. `followLinks: false` keeps
+          // links out of both the regular-file set and recursive traversal.
+          final type = await FileSystemEntity.type(
+            entityPath,
+            followLinks: false,
+          );
+          if (type != FileSystemEntityType.file) continue;
+          final metadata = await File(entityPath).stat();
+
+          final extension = p
+              .extension(entityPath)
+              .replaceFirst(RegExp(r'^\.'), '');
+          final name = p.basename(entityPath);
+          recordsByAbsolutePath[entityPath] = FileRecord(
+            id: entityPath,
+            rootPath: rootPath,
+            absolutePath: entityPath,
+            name: name,
+            extension: extension,
+            fileType: extension.isEmpty ? 'File' : extension.toUpperCase(),
+            directoryPath: p.dirname(entityPath),
+            sizeBytes: metadata.size,
+            modifiedAtEpochMs: metadata.modified.millisecondsSinceEpoch,
+          );
+        } on FileSystemException catch (error) {
+          recordFailure(error, entityPath);
+        }
+      }
+    } on FileSystemException catch (error) {
+      recordFailure(error, rootPath);
+    }
+
+    return _RootTraversal(
+      recordsByAbsolutePath: recordsByAbsolutePath,
+      deniedPaths: deniedPaths,
+      entriesExamined: entriesExamined,
+    );
+  }
+
+  RootIndexPartition _reconcileRoot({
+    required String rootPath,
+    required RootIndexPartition priorPartition,
+    required Map<String, FileRecord> scannedRecords,
+    required Set<String> deniedPaths,
+  }) {
+    if (deniedPaths.isEmpty) {
+      // With no access failure, this is an exact root snapshot replacement.
+      return RootIndexPartition(
+        rootPath: rootPath,
+        recordsByAbsolutePath: scannedRecords,
+      );
+    }
+
+    final reconciledRecords = <String, FileRecord>{
+      for (final entry in scannedRecords.entries)
+        if (!deniedPaths.any(
+          (deniedPath) => _pathPolicy.isWithin(entry.key, deniedPath),
+        ))
+          entry.key: entry.value,
+    };
+    for (final record in priorPartition.recordsByAbsolutePath.values) {
+      if (deniedPaths.any(
+        (deniedPath) => _pathPolicy.isWithin(record.absolutePath, deniedPath),
+      )) {
+        reconciledRecords[record.absolutePath] = record;
+      }
+    }
+    return RootIndexPartition(
+      rootPath: rootPath,
+      recordsByAbsolutePath: reconciledRecords,
+    );
+  }
+
+  String _failurePath(Object error, String fallbackPath) {
+    final candidate = switch (error) {
+      FileSystemException(:final path?) when path.trim().isNotEmpty => path,
+      _ => fallbackPath,
+    };
+    try {
+      return _pathPolicy.normalizeRoot(candidate);
+    } on ArgumentError {
+      return _pathPolicy.normalizeRoot(fallbackPath);
+    }
+  }
+
+  bool _isCurrent(_PendingIndexRun run) =>
+      !_isShuttingDown && _pendingIndexRuns[run.command.runId] == run;
+
+  void _finishCancelled(_PendingIndexRun run) {
+    if (_pendingIndexRuns[run.command.runId] != run) return;
+    _pendingIndexRuns.remove(run.command.runId);
+    _sendEvent(IndexCancelledEvent(run.command.runId));
+  }
+
+  void _cancelIndex(CancelIndexCommand command) {
+    final run = _pendingIndexRuns[command.runId];
+    if (run != null) run.cancelled = true;
+  }
+
+  void _removeRoot(RemoveRootCommand command) {
+    try {
+      for (final run in _pendingIndexRuns.values) {
+        run.cancelled = true;
+      }
+      _partitions.removeWhere(
+        (rootPath, _) => _pathPolicy.isWithin(rootPath, command.rootPath),
+      );
+      final updatedPartitions = <String, RootIndexPartition>{};
+      for (final entry in _partitions.entries) {
+        final retainedRecords = <String, FileRecord>{
+          for (final record in entry.value.recordsByAbsolutePath.values)
+            if (!_pathPolicy.isWithin(record.absolutePath, command.rootPath))
+              record.absolutePath: record,
+        };
+        updatedPartitions[entry.key] = RootIndexPartition(
+          rootPath: entry.value.rootPath,
+          recordsByAbsolutePath: retainedRecords,
+        );
+      }
+      _partitions
+        ..clear()
+        ..addAll(updatedPartitions);
+    } on Object catch (error) {
+      _sendEvent(
+        OperationFailedEvent(
+          operation: RemoveRootCommand.typeName,
+          errorKind: 'removeRootFailed',
+          affectedPath: command.rootPath,
+          message: 'Unable to remove the selected location: $error',
+          indexGeneration: command.generation,
+        ),
+      );
+    }
+  }
+
+  void _search(SearchCommand command) {
+    // The index remains entirely in this isolate. Only the ordered result DTOs
+    // and aggregate page metadata cross back to the UI isolate.
+    final stopwatch = Stopwatch()..start();
+    final evaluation = const SearchEvaluator().evaluate(
+      _partitions.values.expand(
+        (partition) => partition.recordsByAbsolutePath.values,
+      ),
+      command.query,
+    );
+    stopwatch.stop();
+
+    _sendEvent(
+      SearchCompletedEvent(
+        requestId: command.requestId,
+        indexGeneration: command.indexGeneration,
+        orderedResults: evaluation.orderedResults,
+        totalCount: evaluation.totalCount,
+        elapsedMs: stopwatch.elapsedMilliseconds,
+      ),
+    );
+  }
+
+  void _shutdown() {
+    if (_isShuttingDown) return;
+    _isShuttingDown = true;
+    _pendingIndexRuns.clear();
+    _commandReceiver.close();
+  }
+
+  void _sendProtocolFailure(String message) {
+    _sendEvent(
+      OperationFailedEvent(
+        operation: 'protocol',
+        errorKind: 'invalidCommand',
+        affectedPath: '<protocol>',
+        message: message,
+      ),
+    );
+  }
+
+  void _sendEvent(WorkerEvent event) {
+    if (!_isShuttingDown) _eventPort.send(event.toDto());
+  }
+}
+
+final class _PendingIndexRun {
+  _PendingIndexRun(this.command);
+
+  final StartIndexCommand command;
+  bool cancelled = false;
+}
+
+final class _RootTraversal {
+  _RootTraversal({
+    required this.recordsByAbsolutePath,
+    required this.deniedPaths,
+    required this.entriesExamined,
+  });
+
+  final Map<String, FileRecord> recordsByAbsolutePath;
+  final Set<String> deniedPaths;
+  final int entriesExamined;
+}

@@ -19,6 +19,7 @@ final class IndexState {
     this.entriesExamined = 0,
     this.recordsCreated = 0,
     this.elapsedMs,
+    this.lastIndexedAtEpochMs,
     List<AccessFailure> accessFailures = const <AccessFailure>[],
     this.error,
   }) : accessFailures = List<AccessFailure>.unmodifiable(accessFailures) {
@@ -27,7 +28,8 @@ final class IndexState {
         totalRoots < 0 ||
         entriesExamined < 0 ||
         recordsCreated < 0 ||
-        (elapsedMs != null && elapsedMs! < 0)) {
+        (elapsedMs != null && elapsedMs! < 0) ||
+        (lastIndexedAtEpochMs != null && lastIndexedAtEpochMs! < 0)) {
       throw ArgumentError(
         'Index counts and elapsed time must not be negative.',
       );
@@ -44,6 +46,7 @@ final class IndexState {
   final int entriesExamined;
   final int recordsCreated;
   final int? elapsedMs;
+  final int? lastIndexedAtEpochMs;
   final List<AccessFailure> accessFailures;
   final String? error;
 
@@ -59,6 +62,7 @@ final class IndexState {
       entriesExamined == other.entriesExamined &&
       recordsCreated == other.recordsCreated &&
       elapsedMs == other.elapsedMs &&
+      lastIndexedAtEpochMs == other.lastIndexedAtEpochMs &&
       modelListsEqual(accessFailures, other.accessFailures) &&
       error == other.error;
 
@@ -71,6 +75,7 @@ final class IndexState {
     entriesExamined,
     recordsCreated,
     elapsedMs,
+    lastIndexedAtEpochMs,
     Object.hashAll(accessFailures),
     error,
   );

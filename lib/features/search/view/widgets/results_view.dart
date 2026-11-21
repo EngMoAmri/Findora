@@ -51,38 +51,9 @@ class _ResultsViewState extends State<ResultsView> {
   }
 
   @override
-  void didUpdateWidget(covariant ResultsView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.selectedResultId != oldWidget.selectedResultId) {
-      _keepSelectedRowVisible();
-    }
-  }
-
-  @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
-  }
-
-  void _keepSelectedRowVisible() {
-    final selectedResultId = widget.selectedResultId;
-    if (selectedResultId == null) return;
-    final resultIndex = widget.page.results.indexWhere(
-      (result) => result.record.id == selectedResultId,
-    );
-    if (resultIndex < 0) return;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      final offset = (resultIndex * ResultsView.rowExtent)
-          .clamp(0.0, _scrollController.position.maxScrollExtent)
-          .toDouble();
-      _scrollController.animateTo(
-        offset,
-        duration: const Duration(milliseconds: 100),
-        curve: Curves.easeOut,
-      );
-    });
   }
 
   void _selectRelativeResult(int direction) {
@@ -234,7 +205,7 @@ class _ResultTableHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final labelStyle = Theme.of(
       context,
-    ).textTheme.labelLarge?.copyWith(color: FindoraColors.cream, fontSize: 15);
+    ).textTheme.labelLarge?.copyWith(color: FindoraColors.cream, fontSize: 14);
     return Container(
       color: const Color(0xFF321551),
       height: ResultsView.rowExtent,
@@ -285,7 +256,7 @@ class _ResultTableRow extends StatelessWidget {
           onSecondaryTapDown: (details) =>
               onShowContextMenu(details.globalPosition),
           child: DefaultTextStyle.merge(
-            style: TextStyle(color: textColor, fontSize: 13),
+            style: TextStyle(color: textColor, fontSize: 12),
             child: _ResultTableCells(
               filename: _ResultText(record.name),
               type: _ResultText(record.fileType),

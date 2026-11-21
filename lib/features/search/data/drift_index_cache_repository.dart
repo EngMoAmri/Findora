@@ -38,7 +38,8 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
       for (final root in roots) root: <String, models.FileRecord>{},
     };
 
-    for (final row in fileRows) {
+    for (var index = 0; index < fileRows.length; index++) {
+      final row = fileRows[index];
       final records = recordsByRoot[row.rootPath];
       if (records == null) {
         throw StateError(
@@ -57,6 +58,9 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
         modifiedAtEpochMs: row.modifiedAtEpochMs,
       );
       records[record.absolutePath] = record;
+      if (index % 512 == 511) {
+        await Future<void>.delayed(Duration.zero);
+      }
     }
 
     final partitions = <String, models.RootIndexPartition>{

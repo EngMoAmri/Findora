@@ -16,6 +16,8 @@ sealed class WorkerCommand {
     switch (_string(dto, 'type')) {
       case StartIndexCommand.typeName:
         return StartIndexCommand.fromDto(dto);
+      case RefreshIndexCommand.typeName:
+        return RefreshIndexCommand.fromDto(dto);
       case RestoreIndexCommand.typeName:
         return RestoreIndexCommand.fromDto(dto);
       case CancelIndexCommand.typeName:
@@ -92,10 +94,50 @@ final class StartIndexCommand extends WorkerCommand {
   }
 }
 
+final class RefreshIndexCommand extends WorkerCommand {
+  RefreshIndexCommand({
+    required this.runId,
+    required Iterable<String> changedPaths,
+    required this.settings,
+  }) : changedPaths = List<String>.unmodifiable(changedPaths.toSet()) {
+    if (runId < 0 || changedPaths.any((path) => path.trim().isEmpty)) {
+      throw ArgumentError('Refresh paths and run ID must be valid.');
+    }
+  }
+
+  static const typeName = 'refreshIndex';
+
+  final int runId;
+  final List<String> changedPaths;
+  final IndexSettings settings;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, Object?> toDto() => _envelope(typeName)
+    ..addAll(<String, Object?>{
+      'runId': runId,
+      'changedPaths': changedPaths,
+      'settings': settings.toDto(),
+    });
+
+  factory RefreshIndexCommand.fromDto(Map<Object?, Object?> dto) =>
+      RefreshIndexCommand(
+        runId: _int(dto, 'runId'),
+        changedPaths: _stringList(dto, 'changedPaths'),
+        settings: dto['settings'] is Map
+            ? IndexSettings.fromDto(_map(dto['settings'], 'settings'))
+            : IndexSettings(),
+      );
+}
+
 final class RestoreIndexCommand extends WorkerCommand {
   RestoreIndexCommand({
     required Map<String, RootIndexPartition> partitions,
     required this.indexGeneration,
+    this.append = false,
+    this.isFinal = true,
   }) : partitions = Map<String, RootIndexPartition>.unmodifiable(
          Map<String, RootIndexPartition>.from(partitions),
        ) {
@@ -112,6 +154,8 @@ final class RestoreIndexCommand extends WorkerCommand {
 
   final Map<String, RootIndexPartition> partitions;
   final int indexGeneration;
+  final bool append;
+  final bool isFinal;
 
   @override
   String get type => typeName;
@@ -120,6 +164,8 @@ final class RestoreIndexCommand extends WorkerCommand {
   Map<String, Object?> toDto() => _envelope(typeName)
     ..addAll(<String, Object?>{
       'indexGeneration': indexGeneration,
+      'append': append,
+      'isFinal': isFinal,
       'partitions': partitions.map(
         (root, partition) => MapEntry<String, Object?>(root, partition.toDto()),
       ),
@@ -129,6 +175,8 @@ final class RestoreIndexCommand extends WorkerCommand {
     final partitionsDto = _map(dto['partitions'], 'partitions');
     return RestoreIndexCommand(
       indexGeneration: _int(dto, 'indexGeneration'),
+      append: dto['append'] is bool ? dto['append']! as bool : false,
+      isFinal: dto['isFinal'] is bool ? dto['isFinal']! as bool : true,
       partitions: <String, RootIndexPartition>{
         for (final entry in partitionsDto.entries)
           _nonEmptyString(entry.key, 'partitions key'):
@@ -252,6 +300,8 @@ sealed class WorkerEvent {
         return IndexRestoredEvent.fromDto(dto);
       case IndexCompletedEvent.typeName:
         return IndexCompletedEvent.fromDto(dto);
+      case IndexPatchedEvent.typeName:
+        return IndexPatchedEvent.fromDto(dto);
       case IndexCancelledEvent.typeName:
         return IndexCancelledEvent.fromDto(dto);
       case SearchCompletedEvent.typeName:
@@ -416,6 +466,72 @@ final class IndexCompletedEvent extends WorkerEvent {
       metadataReads: _optionalInt(dto, 'metadataReads') ?? 0,
       fingerprintComparisons: _optionalInt(dto, 'fingerprintComparisons') ?? 0,
       changedRecordsCreated: _optionalInt(dto, 'changedRecordsCreated') ?? 0,
+    );
+  }
+}
+
+final class IndexPatchedEvent extends WorkerEvent {
+  IndexPatchedEvent({
+    required this.runId,
+    required Map<String, RootIndexPartition> partitions,
+    required List<AccessFailure> accessFailures,
+    required Iterable<String> affectedRootPaths,
+    required this.elapsedMs,
+  }) : partitions = Map<String, RootIndexPartition>.unmodifiable(
+         Map<String, RootIndexPartition>.from(partitions),
+       ),
+       accessFailures = List<AccessFailure>.unmodifiable(accessFailures),
+       affectedRootPaths = List<String>.unmodifiable(
+         affectedRootPaths.toSet(),
+       ) {
+    if (runId < 0 || elapsedMs < 0) {
+      throw ArgumentError(
+        'Patch run identifiers and elapsed time must be valid.',
+      );
+    }
+  }
+
+  static const typeName = 'indexPatched';
+
+  final int runId;
+  final Map<String, RootIndexPartition> partitions;
+  final List<AccessFailure> accessFailures;
+  final List<String> affectedRootPaths;
+  final int elapsedMs;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, Object?> toDto() => _envelope(typeName)
+    ..addAll(<String, Object?>{
+      'runId': runId,
+      'partitions': partitions.map(
+        (root, partition) => MapEntry<String, Object?>(root, partition.toDto()),
+      ),
+      'accessFailures': accessFailures
+          .map((failure) => failure.toDto())
+          .toList(growable: false),
+      'affectedRootPaths': affectedRootPaths,
+      'elapsedMs': elapsedMs,
+    });
+
+  factory IndexPatchedEvent.fromDto(Map<Object?, Object?> dto) {
+    final partitionsDto = _map(dto['partitions'], 'partitions');
+    return IndexPatchedEvent(
+      runId: _int(dto, 'runId'),
+      partitions: <String, RootIndexPartition>{
+        for (final entry in partitionsDto.entries)
+          _nonEmptyString(entry.key, 'partitions key'):
+              RootIndexPartition.fromDto(_map(entry.value, 'partitions value')),
+      },
+      accessFailures: _list(dto, 'accessFailures')
+          .map(
+            (value) => AccessFailure.fromDto(_map(value, 'accessFailures[]')),
+          )
+          .toList(growable: false),
+      affectedRootPaths: _stringList(dto, 'affectedRootPaths'),
+      elapsedMs: _int(dto, 'elapsedMs'),
     );
   }
 }

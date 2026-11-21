@@ -44,6 +44,7 @@ class CompanionPanel extends StatelessWidget {
                           'Search Companion',
                           style: TextStyle(
                             color: FindoraColors.deepPurple,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -76,7 +77,7 @@ class CompanionPanel extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: FindoraColors.deepPurple,
-                      fontSize: 17,
+                      fontSize: 13,
                       height: 1.15,
                       fontWeight: FontWeight.w800,
                     ),
@@ -152,7 +153,7 @@ class _CategoryButton extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: FindoraColors.deepPurple,
-                      fontSize: 15,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

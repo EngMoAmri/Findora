@@ -216,6 +216,7 @@ final class _WorkerRuntime {
       <String, RootIndexPartition>{};
   final Map<int, _PendingIndexRun> _pendingIndexRuns =
       <int, _PendingIndexRun>{};
+  _PendingRefreshRun? _pendingRefreshRun;
   final PathPolicy _pathPolicy = PathPolicy();
   int _indexGeneration = 0;
   bool _isShuttingDown = false;
@@ -242,6 +243,8 @@ final class _WorkerRuntime {
       switch (command) {
         case StartIndexCommand():
           _startIndex(command);
+        case RefreshIndexCommand():
+          _startRefresh(command);
         case RestoreIndexCommand():
           _restoreIndex(command);
         case CancelIndexCommand():
@@ -261,16 +264,35 @@ final class _WorkerRuntime {
   }
 
   void _restoreIndex(RestoreIndexCommand command) {
-    if (_pendingIndexRuns.isNotEmpty) {
-      for (final run in _pendingIndexRuns.values) {
-        run.cancelled = true;
+    if (!command.append) {
+      if (_pendingIndexRuns.isNotEmpty) {
+        for (final run in _pendingIndexRuns.values) {
+          run.cancelled = true;
+        }
+        _pendingIndexRuns.clear();
       }
-      _pendingIndexRuns.clear();
+      _partitions.clear();
+      _indexGeneration = command.indexGeneration;
+    } else if (_indexGeneration != command.indexGeneration) {
+      return;
     }
-    _partitions
-      ..clear()
-      ..addAll(command.partitions);
-    _indexGeneration = command.indexGeneration;
+
+    for (final entry in command.partitions.entries) {
+      final existing = _partitions[entry.key];
+      if (command.append && existing != null) {
+        _partitions[entry.key] = RootIndexPartition(
+          rootPath: entry.value.rootPath,
+          recordsByAbsolutePath: <String, FileRecord>{
+            ...existing.recordsByAbsolutePath,
+            ...entry.value.recordsByAbsolutePath,
+          },
+        );
+      } else {
+        _partitions[entry.key] = entry.value;
+      }
+    }
+
+    if (!command.isFinal) return;
     final recordCount = _partitions.values.fold<int>(
       0,
       (count, partition) => count + partition.recordsByAbsolutePath.length,
@@ -283,7 +305,141 @@ final class _WorkerRuntime {
     );
   }
 
+  void _startRefresh(RefreshIndexCommand command) {
+    _pendingRefreshRun?.cancelled = true;
+    for (final run in _pendingIndexRuns.values) {
+      run.cancelled = true;
+    }
+    _pendingIndexRuns.clear();
+    final run = _PendingRefreshRun(command);
+    _pendingRefreshRun = run;
+    Timer.run(() => unawaited(_executeRefresh(run)));
+  }
+
+  Future<void> _executeRefresh(_PendingRefreshRun run) async {
+    final stopwatch = Stopwatch()..start();
+    final changedPaths = run.command.changedPaths
+        .map(_pathPolicy.normalizeRoot)
+        .toSet();
+    final pathsByRoot = <String, Set<String>>{};
+    for (final path in changedPaths) {
+      for (final root in _partitions.keys) {
+        if (_pathPolicy.isWithin(path, root)) {
+          pathsByRoot.putIfAbsent(root, () => <String>{}).add(path);
+        }
+      }
+    }
+
+    final patchedPartitions = <String, RootIndexPartition>{};
+    final failures = <AccessFailure>[];
+    final reportedFailurePaths = <String>{};
+    for (final entry in pathsByRoot.entries) {
+      if (_pendingRefreshRun != run || run.cancelled) return;
+      final rootPath = entry.key;
+      final records = <String, FileRecord>{
+        ...?_partitions[rootPath]?.recordsByAbsolutePath,
+      };
+      final changedForRoot = entry.value.toList(growable: false)
+        ..sort((left, right) => left.length.compareTo(right.length));
+
+      for (final changedPath in changedForRoot) {
+        if (_pendingRefreshRun != run || run.cancelled) return;
+        final previousRecords = Map<String, FileRecord>.from(records);
+        final type = await FileSystemEntity.type(
+          changedPath,
+          followLinks: false,
+        );
+        if (type == FileSystemEntityType.directory) {
+          final traversal = await _traverseRoot(
+            runId: run.command.runId,
+            isCurrent: () => _pendingRefreshRun == run && !run.cancelled,
+            rootPath: changedPath,
+            recordRootPath: rootPath,
+            settings: run.command.settings,
+            priorRecordsByAbsolutePath: previousRecords,
+            failures: failures,
+            reportedFailurePaths: reportedFailurePaths,
+          );
+          records.removeWhere(
+            (path, _) => _pathPolicy.isWithin(path, changedPath),
+          );
+          records.addAll(traversal.recordsByAbsolutePath);
+          for (final deniedPath in traversal.deniedPaths) {
+            for (final record in previousRecords.values) {
+              if (_pathPolicy.isWithin(record.absolutePath, deniedPath)) {
+                records[record.absolutePath] = record;
+              }
+            }
+          }
+        } else if (type == FileSystemEntityType.file) {
+          records.remove(changedPath);
+          final fileName = p.basename(changedPath);
+          final extension = p
+              .extension(changedPath)
+              .replaceFirst(RegExp(r'^\.'), '')
+              .toLowerCase();
+          if (run.command.settings.skipHiddenFiles &&
+              fileName.startsWith('.')) {
+            continue;
+          }
+          if (run.command.settings.excludedFileExtensions.contains(extension)) {
+            continue;
+          }
+          try {
+            final metadata = await File(changedPath).stat();
+            records[changedPath] = FileRecord(
+              id: changedPath,
+              rootPath: rootPath,
+              absolutePath: changedPath,
+              name: fileName,
+              extension: extension,
+              fileType: extension.isEmpty ? 'File' : extension.toUpperCase(),
+              directoryPath: p.dirname(changedPath),
+              sizeBytes: metadata.size,
+              modifiedAtEpochMs: metadata.modified.millisecondsSinceEpoch,
+            );
+          } on FileSystemException catch (error) {
+            final failurePath = _failurePath(error, changedPath);
+            if (reportedFailurePaths.add(failurePath)) {
+              failures.add(
+                AccessFailure(
+                  path: failurePath,
+                  message: 'Unable to read filesystem metadata at this path.',
+                  runId: run.command.runId,
+                ),
+              );
+            }
+          }
+        } else {
+          records.removeWhere(
+            (path, _) => _pathPolicy.isWithin(path, changedPath),
+          );
+        }
+      }
+      patchedPartitions[rootPath] = RootIndexPartition(
+        rootPath: rootPath,
+        recordsByAbsolutePath: records,
+      );
+    }
+
+    if (_pendingRefreshRun != run || run.cancelled) return;
+    _partitions.addAll(patchedPartitions);
+    _pendingRefreshRun = null;
+    stopwatch.stop();
+    _sendEvent(
+      IndexPatchedEvent(
+        runId: run.command.runId,
+        partitions: patchedPartitions,
+        accessFailures: failures,
+        affectedRootPaths: patchedPartitions.keys,
+        elapsedMs: stopwatch.elapsedMilliseconds,
+      ),
+    );
+  }
+
   void _startIndex(StartIndexCommand command) {
+    _pendingRefreshRun?.cancelled = true;
+    _pendingRefreshRun = null;
     final run = _PendingIndexRun(command);
     _pendingIndexRuns[command.runId] = run;
 
@@ -333,7 +489,8 @@ final class _WorkerRuntime {
           );
       final traversalStopwatch = Stopwatch()..start();
       final traversal = await _traverseRoot(
-        run: run,
+        runId: run.command.runId,
+        isCurrent: () => _isCurrent(run),
         rootPath: rootPath,
         settings: run.command.settings,
         priorRecordsByAbsolutePath: priorPartition.recordsByAbsolutePath,
@@ -398,8 +555,10 @@ final class _WorkerRuntime {
   }
 
   Future<_RootTraversal> _traverseRoot({
-    required _PendingIndexRun run,
+    required int runId,
+    required bool Function() isCurrent,
     required String rootPath,
+    String? recordRootPath,
     required IndexSettings settings,
     required Map<String, FileRecord> priorRecordsByAbsolutePath,
     required List<AccessFailure> failures,
@@ -420,7 +579,7 @@ final class _WorkerRuntime {
           AccessFailure(
             path: failurePath,
             message: 'Unable to read filesystem metadata at this path.',
-            runId: run.command.runId,
+            runId: runId,
           ),
         );
       }
@@ -429,13 +588,13 @@ final class _WorkerRuntime {
     try {
       final pendingDirectories = <String>[rootPath];
       while (pendingDirectories.isNotEmpty) {
-        if (!_isCurrent(run) || run.cancelled) break;
+        if (!isCurrent()) break;
         final directoryPath = pendingDirectories.removeLast();
         try {
           await for (final entity in Directory(
             directoryPath,
           ).list(recursive: false, followLinks: false)) {
-            if (!_isCurrent(run) || run.cancelled) break;
+            if (!isCurrent()) break;
             entriesExamined++;
 
             final entityPath = _pathPolicy.normalizeRoot(entity.path);
@@ -495,7 +654,7 @@ final class _WorkerRuntime {
               final name = p.basename(entityPath);
               recordsByAbsolutePath[entityPath] = FileRecord(
                 id: entityPath,
-                rootPath: rootPath,
+                rootPath: recordRootPath ?? rootPath,
                 absolutePath: entityPath,
                 name: name,
                 extension: extension,
@@ -609,6 +768,17 @@ final class _WorkerRuntime {
       _partitions
         ..clear()
         ..addAll(updatedPartitions);
+      _indexGeneration = command.generation;
+      _sendEvent(
+        IndexRestoredEvent(
+          indexGeneration: _indexGeneration,
+          recordCount: _partitions.values.fold<int>(
+            0,
+            (count, partition) =>
+                count + partition.recordsByAbsolutePath.length,
+          ),
+        ),
+      );
     } on Object catch (error) {
       _sendEvent(
         OperationFailedEvent(
@@ -648,6 +818,7 @@ final class _WorkerRuntime {
   void _shutdown() {
     if (_isShuttingDown) return;
     _isShuttingDown = true;
+    _pendingRefreshRun?.cancelled = true;
     _pendingIndexRuns.clear();
     _commandReceiver.close();
   }
@@ -672,6 +843,13 @@ final class _PendingIndexRun {
   _PendingIndexRun(this.command);
 
   final StartIndexCommand command;
+  bool cancelled = false;
+}
+
+final class _PendingRefreshRun {
+  _PendingRefreshRun(this.command);
+
+  final RefreshIndexCommand command;
   bool cancelled = false;
 }
 

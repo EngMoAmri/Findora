@@ -4,26 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:findora/core/models/domain_models.dart';
-import 'package:findora/core/formatting/result_value_formatter.dart';
-import 'package:findora/features/search/view/app_controller.dart';
-import 'package:findora/features/locations/view/findora_locations_page.dart';
-import 'package:findora/features/search/view/findora_failures_page.dart';
-import 'package:findora/features/search/view/findora_index_settings_page.dart';
 import 'package:findora/core/di/providers.dart';
+import 'package:findora/core/formatting/result_value_formatter.dart';
+import 'package:findora/core/models/domain_models.dart';
+import 'package:findora/features/search/view/app_controller.dart';
 import 'package:findora/features/search/view/widgets/companion_panel.dart';
-import 'package:findora/features/search/view/widgets/footer.dart';
-import 'package:findora/features/search/view/widgets/header.dart';
 import 'package:findora/features/search/view/widgets/search_results_surface.dart';
 import 'package:findora/features/search/view/widgets/search_toolbar.dart';
 
-/// The desktop shell for Findora's search page.
-///
-/// Application state remains in [AppController]. This widget owns the focus
-/// and text controllers needed by the desktop layout and composes the page
-/// widgets directly.
+/// The search content displayed inside Findora's persistent desktop shell.
 class FindoraSearchPage extends ConsumerStatefulWidget {
-  const FindoraSearchPage({super.key});
+  const FindoraSearchPage({this.onOpenLocations, super.key});
+
+  final VoidCallback? onOpenLocations;
 
   @override
   ConsumerState<FindoraSearchPage> createState() => _FindoraSearchPageState();
@@ -34,6 +27,7 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
   late final FocusNode _searchFocusNode;
   late final FocusNode _resultsFocusNode;
   bool _noticeDialogOpen = false;
+  bool _initialQuerySynchronized = false;
   String _selectedCategory = 'All files';
 
   @override
@@ -61,51 +55,31 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
     try {
       await showDialog<void>(
         context: context,
-        builder: (BuildContext context) {
-          return AlertDialog(
-            title: const Row(
-              children: <Widget>[
-                Icon(Icons.warning_amber_rounded),
-                SizedBox(width: 10),
-                Text('Findora notice'),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: SelectableText(
-                message,
-                key: const Key('application-notice-dialog'),
-              ),
-            ),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Close'),
-              ),
+        builder: (BuildContext context) => AlertDialog(
+          title: const Row(
+            children: <Widget>[
+              Icon(Icons.warning_amber_rounded),
+              SizedBox(width: 10),
+              Text('Findora notice'),
             ],
-          );
-        },
+          ),
+          content: SingleChildScrollView(
+            child: SelectableText(
+              message,
+              key: const Key('application-notice-dialog'),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
       );
     } finally {
       _noticeDialogOpen = false;
     }
-  }
-
-  void _openLocations(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const FindoraLocationsPage()),
-    );
-  }
-
-  void _openFailures(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const FindoraFailuresPage()),
-    );
-  }
-
-  void _openIndexSettings(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const FindoraIndexSettingsPage()),
-    );
   }
 
   KeyEventResult _handleDesktopShortcut(FocusNode _, KeyEvent event) {
@@ -118,7 +92,7 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
         _searchFocusNode.requestFocus();
         return KeyEventResult.handled;
       case LogicalKeyboardKey.keyO:
-        _openLocations(context);
+        widget.onOpenLocations?.call();
         return KeyEventResult.handled;
       case LogicalKeyboardKey.keyR:
         unawaited(ref.read(appControllerProvider.notifier).reindex());
@@ -146,8 +120,16 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
         unawaited(_showNoticeDialog(nextNotice));
       }
     });
+
     final state = ref.watch(appControllerProvider);
     final controller = ref.read(appControllerProvider.notifier);
+    if (!_initialQuerySynchronized) {
+      _searchController.value = TextEditingValue(
+        text: state.query,
+        selection: TextSelection.collapsed(offset: state.query.length),
+      );
+      _initialQuerySynchronized = true;
+    }
     final formatter = ResultValueFormatter(ref.watch(launchLocaleProvider));
 
     return Focus(
@@ -172,7 +154,7 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
             ),
             _SelectLocationIntent: CallbackAction<_SelectLocationIntent>(
               onInvoke: (_) {
-                _openLocations(context);
+                widget.onOpenLocations?.call();
                 return null;
               },
             ),
@@ -183,78 +165,48 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
               },
             ),
           },
-          child: Scaffold(
-            body: SafeArea(
-              child: DecoratedBox(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: <Color>[Color(0xFF25103F), Color(0xFF150A29)],
-                  ),
-                ),
-                child: Column(
-                  children: <Widget>[
-                    FindoraHeader(
-                      onLocationsPressed: () => _openLocations(context),
-                      onFailuresPressed: () => _openFailures(context),
-                      onIndexSettingsPressed: () => _openIndexSettings(context),
-                      onReindexPressed: controller.reindex,
-                    ),
-                    SearchToolbar(
-                      controller: controller,
-                      searchController: _searchController,
-                      searchFocusNode: _searchFocusNode,
-                    ),
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder:
-                            (BuildContext context, BoxConstraints constraints) {
-                              final showCompanion = constraints.maxWidth >= 700;
-                              return Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  14,
-                                  2,
-                                  14,
-                                  13,
-                                ),
-                                child: Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: <Widget>[
-                                    if (showCompanion) ...<Widget>[
-                                      CompanionPanel(
-                                        selectedCategory: _selectedCategory,
-                                        onSelectCategory: (String category) {
-                                          setState(
-                                            () => _selectedCategory = category,
-                                          );
-                                        },
-                                      ),
-                                      const SizedBox(width: 10),
-                                    ],
-                                    Expanded(
-                                      child: SearchResultsSurface(
-                                        state: state,
-                                        page: controller.firstResultsPage,
-                                        formatter: formatter,
-                                        resultsFocusNode: _resultsFocusNode,
-                                        onSelectResult: controller.selectResult,
-                                        onInvokeFileAction:
-                                            controller.invokeFileAction,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
+          child: Column(
+            children: <Widget>[
+              SearchToolbar(
+                controller: controller,
+                searchController: _searchController,
+                searchFocusNode: _searchFocusNode,
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints constraints) {
+                    final showCompanion = constraints.maxWidth >= 700;
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 2, 14, 13),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          if (showCompanion) ...<Widget>[
+                            CompanionPanel(
+                              selectedCategory: _selectedCategory,
+                              onSelectCategory: (String category) {
+                                setState(() => _selectedCategory = category);
+                              },
+                            ),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: SearchResultsSurface(
+                              state: state,
+                              page: controller.firstResultsPage,
+                              formatter: formatter,
+                              resultsFocusNode: _resultsFocusNode,
+                              onSelectResult: controller.selectResult,
+                              onInvokeFileAction: controller.invokeFileAction,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    FindoraFooter(state: state),
-                  ],
+                    );
+                  },
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),

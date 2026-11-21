@@ -53,7 +53,7 @@ class FindoraFailuresPage extends ConsumerWidget {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
-                  child: _FailuresContent(state: state),
+                  child: FailuresView(state: state),
                 ),
               ),
               FindoraFooter(state: state),
@@ -65,10 +65,11 @@ class FindoraFailuresPage extends ConsumerWidget {
   }
 }
 
-class _FailuresContent extends StatelessWidget {
-  const _FailuresContent({required this.state});
+class FailuresView extends StatelessWidget {
+  const FailuresView({required this.state, this.onBack, super.key});
 
   final FindoraState state;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -86,7 +87,7 @@ class _FailuresContent extends StatelessWidget {
         children: <Widget>[
           TextButton.icon(
             key: const Key('back-to-search-control'),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: onBack ?? () => Navigator.of(context).pop(),
             icon: const Icon(Icons.arrow_back_rounded, size: 20),
             label: const Text('Back to search'),
             style: TextButton.styleFrom(
@@ -99,7 +100,7 @@ class _FailuresContent extends StatelessWidget {
             'Index failures',
             style: TextStyle(
               color: FindoraColors.cream,
-              fontSize: 24,
+              fontSize: 20,
               fontWeight: FontWeight.w700,
             ),
           ),

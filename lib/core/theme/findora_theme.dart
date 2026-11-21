@@ -38,8 +38,8 @@ ThemeData buildFindoraTheme() {
     useMaterial3: true,
     fontFamily: 'Segoe UI',
     textTheme: const TextTheme(
-      bodyLarge: TextStyle(color: FindoraColors.cream, fontSize: 14),
-      bodyMedium: TextStyle(color: FindoraColors.cream, fontSize: 13),
+      bodyLarge: TextStyle(color: FindoraColors.cream, fontSize: 13),
+      bodyMedium: TextStyle(color: FindoraColors.cream, fontSize: 12),
       labelLarge: TextStyle(
         color: FindoraColors.cream,
         fontWeight: FontWeight.w600,
@@ -80,7 +80,7 @@ ThemeData buildFindoraTheme() {
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: FindoraColors.panel,
-      textStyle: const TextStyle(color: FindoraColors.cream),
+      textStyle: const TextStyle(color: FindoraColors.cream, fontSize: 12),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     ),
   );

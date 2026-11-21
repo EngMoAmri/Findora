@@ -1,8 +1,7 @@
 import 'package:findora/app.dart';
 import 'package:findora/features/search/view/findora_search_page.dart';
-import 'package:findora/features/locations/view/findora_locations_page.dart';
 import 'package:findora/features/search/view/findora_failures_page.dart';
-import 'package:findora/features/search/view/findora_index_settings_page.dart';
+import 'package:findora/features/search/view/findora_help_page.dart';
 import 'package:findora/core/di/providers.dart';
 import 'package:findora/core/protocol/worker_protocol.dart';
 import 'package:findora/core/services/application_services.dart';
@@ -26,6 +25,13 @@ void main() {
     expect(find.byType(FindoraSearchPage), findsOneWidget);
     expect(find.byKey(const Key('search-input')), findsOneWidget);
     expect(find.byKey(const Key('tools-navigation-control')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('file-navigation-control')));
+    await tester.pump();
+    expect(find.byKey(const Key('file-open-selected-control')), findsOneWidget);
+    expect(find.byKey(const Key('file-clear-search-control')), findsOneWidget);
+    expect(find.byKey(const Key('file-exit-control')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
     await tester.tap(find.byKey(const Key('tools-navigation-control')));
     await tester.pump();
     expect(find.byKey(const Key('tools-locations-control')), findsOneWidget);
@@ -38,7 +44,7 @@ void main() {
     expect(find.text('Locations'), findsOneWidget);
     expect(find.text('Failures'), findsOneWidget);
     expect(find.text('Reindex'), findsOneWidget);
-    expect(find.byKey(const Key('last-index-duration')), findsOneWidget);
+    expect(find.byKey(const Key('last-index-time')), findsOneWidget);
     expect(find.text('Search: 0 results in —'), findsOneWidget);
     expect(find.text('Page 0 of 0'), findsOneWidget);
   });
@@ -83,7 +89,7 @@ void main() {
     await tester.tap(find.byKey(const Key('tools-locations-control')));
     await tester.pumpAndSettle();
 
-    expect(find.byType(FindoraLocationsPage), findsOneWidget);
+    expect(find.byKey(const Key('back-to-search-control')), findsOneWidget);
     await tester.tap(find.byKey(const Key('back-to-search-control')));
     await tester.pumpAndSettle();
     expect(find.byType(FindoraSearchPage), findsOneWidget);
@@ -105,12 +111,28 @@ void main() {
     await tester.tap(find.byKey(const Key('tools-index-settings-control')));
     await tester.pumpAndSettle();
 
-    expect(find.byType(FindoraIndexSettingsPage), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, -500));
     expect(
       find.byKey(const Key('save-index-settings-control')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('help instructions open from the Help navigation item', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [indexSearchWorkerProvider.overrideWithValue(_IdleWorker())],
+        child: const FindoraApp(),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('help-navigation-control')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(HelpView), findsOneWidget);
+    expect(find.byKey(const Key('help-instructions-list')), findsOneWidget);
   });
 
   testWidgets('Findora app renders the failures page', (

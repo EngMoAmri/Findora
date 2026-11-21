@@ -5,25 +5,139 @@ import 'package:findora/core/theme/findora_theme.dart';
 
 enum FindoraHeaderSection { file, tools, help }
 
+enum _FileMenuAction { open, reveal, copyPath, clearSearch, exit }
+
 enum _ToolMenuAction { locations, failures, indexSettings, reindex }
 
 class FindoraHeader extends StatelessWidget {
   const FindoraHeader({
     this.selectedSection = FindoraHeaderSection.file,
     this.onFilePressed,
+    this.onOpenSelectedPressed,
+    this.onRevealSelectedPressed,
+    this.onCopySelectedPressed,
+    this.onClearSearchPressed,
+    this.onExitPressed,
+    this.hasSelectedFile = false,
     this.onLocationsPressed,
     this.onFailuresPressed,
     this.onIndexSettingsPressed,
     this.onReindexPressed,
+    this.onHelpPressed,
     super.key,
   });
 
   final FindoraHeaderSection selectedSection;
   final VoidCallback? onFilePressed;
+  final VoidCallback? onOpenSelectedPressed;
+  final VoidCallback? onRevealSelectedPressed;
+  final VoidCallback? onCopySelectedPressed;
+  final VoidCallback? onClearSearchPressed;
+  final VoidCallback? onExitPressed;
+  final bool hasSelectedFile;
   final VoidCallback? onLocationsPressed;
   final VoidCallback? onFailuresPressed;
   final VoidCallback? onIndexSettingsPressed;
   final VoidCallback? onReindexPressed;
+  final VoidCallback? onHelpPressed;
+
+  Widget _fileNavigation() {
+    final hasMenu =
+        onOpenSelectedPressed != null ||
+        onRevealSelectedPressed != null ||
+        onCopySelectedPressed != null ||
+        onClearSearchPressed != null ||
+        onExitPressed != null;
+    if (!hasMenu) {
+      return _NavigationButton(
+        key: const Key('file-navigation-control'),
+        icon: Icons.home_rounded,
+        label: 'File',
+        selected: selectedSection == FindoraHeaderSection.file,
+        onPressed: onFilePressed,
+      );
+    }
+
+    return PopupMenuButton<_FileMenuAction>(
+      key: const Key('file-navigation-control'),
+      tooltip: 'File',
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 8),
+      elevation: 12,
+      surfaceTintColor: FindoraColors.panelLight,
+      menuPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: FindoraColors.line),
+      ),
+      onSelected: (action) {
+        switch (action) {
+          case _FileMenuAction.open:
+            onOpenSelectedPressed?.call();
+          case _FileMenuAction.reveal:
+            onRevealSelectedPressed?.call();
+          case _FileMenuAction.copyPath:
+            onCopySelectedPressed?.call();
+          case _FileMenuAction.clearSearch:
+            onClearSearchPressed?.call();
+          case _FileMenuAction.exit:
+            onExitPressed?.call();
+        }
+      },
+      itemBuilder: (BuildContext context) => <PopupMenuEntry<_FileMenuAction>>[
+        PopupMenuItem<_FileMenuAction>(
+          key: const Key('file-open-selected-control'),
+          value: _FileMenuAction.open,
+          enabled: hasSelectedFile,
+          child: const _ToolMenuEntry(
+            icon: Icons.open_in_new_rounded,
+            label: 'Open selected file',
+          ),
+        ),
+        PopupMenuItem<_FileMenuAction>(
+          key: const Key('file-reveal-selected-control'),
+          value: _FileMenuAction.reveal,
+          enabled: hasSelectedFile,
+          child: const _ToolMenuEntry(
+            icon: Icons.folder_rounded,
+            label: 'Reveal selected file',
+          ),
+        ),
+        PopupMenuItem<_FileMenuAction>(
+          key: const Key('file-copy-selected-control'),
+          value: _FileMenuAction.copyPath,
+          enabled: hasSelectedFile,
+          child: const _ToolMenuEntry(
+            icon: Icons.copy_rounded,
+            label: 'Copy selected path',
+          ),
+        ),
+        const PopupMenuDivider(height: 8),
+        PopupMenuItem<_FileMenuAction>(
+          key: const Key('file-clear-search-control'),
+          value: _FileMenuAction.clearSearch,
+          child: const _ToolMenuEntry(
+            icon: Icons.clear_rounded,
+            label: 'Clear search',
+          ),
+        ),
+        const PopupMenuDivider(height: 8),
+        PopupMenuItem<_FileMenuAction>(
+          key: const Key('file-exit-control'),
+          value: _FileMenuAction.exit,
+          child: const _ToolMenuEntry(
+            icon: Icons.exit_to_app_rounded,
+            label: 'Exit Findora',
+          ),
+        ),
+      ],
+      child: _NavigationItem(
+        icon: Icons.home_rounded,
+        label: 'File',
+        selected: selectedSection == FindoraHeaderSection.file,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -86,7 +200,7 @@ class FindoraHeader extends StatelessWidget {
                                   text: 'Findora v1.0',
                                   style: TextStyle(
                                     color: FindoraColors.lavender,
-                                    fontSize: 21,
+                                    fontSize: 18,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
@@ -94,7 +208,7 @@ class FindoraHeader extends StatelessWidget {
                                   text: '  -  [Halloween Edition]',
                                   style: TextStyle(
                                     color: FindoraColors.orangeSoft,
-                                    fontSize: 20,
+                                    fontSize: 17,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -153,14 +267,7 @@ class FindoraHeader extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        _NavigationButton(
-                          key: const Key('file-navigation-control'),
-                          icon: Icons.home_rounded,
-                          label: 'File',
-                          selected:
-                              selectedSection == FindoraHeaderSection.file,
-                          onPressed: onFilePressed,
-                        ),
+                        _fileNavigation(),
                         PopupMenuButton<_ToolMenuAction>(
                           key: const Key('tools-navigation-control'),
                           tooltip: 'Tools',
@@ -239,6 +346,7 @@ class FindoraHeader extends StatelessWidget {
                           label: 'Help',
                           selected:
                               selectedSection == FindoraHeaderSection.help,
+                          onPressed: onHelpPressed,
                         ),
                       ],
                     ),
@@ -265,7 +373,7 @@ class _ToolMenuEntry extends StatelessWidget {
       children: <Widget>[
         Icon(icon, color: FindoraColors.orangeSoft, size: 21),
         const SizedBox(width: 12),
-        Text(label),
+        Text(label, style: const TextStyle(fontSize: 12)),
       ],
     );
   }
@@ -322,7 +430,7 @@ class _NavigationItem extends StatelessWidget {
             label,
             style: TextStyle(
               color: selected ? FindoraColors.cream : FindoraColors.lavender,
-              fontSize: 16,
+              fontSize: 14,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             ),
           ),

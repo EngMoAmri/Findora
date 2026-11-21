@@ -2,24 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:findora/core/models/domain_models.dart';
-import 'package:findora/features/locations/view/findora_locations_page.dart';
-import 'package:findora/features/search/view/findora_failures_page.dart';
 import 'package:findora/core/theme/findora_theme.dart';
 import 'package:findora/features/search/view/app_controller.dart';
 import 'package:findora/features/search/view/widgets/footer.dart';
 import 'package:findora/features/search/view/widgets/header.dart';
 
 /// Allows users to reduce indexing work by excluding known generated content.
-class FindoraIndexSettingsPage extends ConsumerStatefulWidget {
-  const FindoraIndexSettingsPage({super.key});
+class IndexSettingsView extends ConsumerStatefulWidget {
+  const IndexSettingsView({this.onBack, super.key});
+
+  final VoidCallback? onBack;
 
   @override
-  ConsumerState<FindoraIndexSettingsPage> createState() =>
-      _FindoraIndexSettingsPageState();
+  ConsumerState<IndexSettingsView> createState() => _IndexSettingsViewState();
 }
 
-class _FindoraIndexSettingsPageState
-    extends ConsumerState<FindoraIndexSettingsPage> {
+class _IndexSettingsViewState extends ConsumerState<IndexSettingsView> {
   late final TextEditingController _directoriesController;
   late final TextEditingController _extensionsController;
   bool _skipHiddenFiles = true;
@@ -90,11 +88,39 @@ class _FindoraIndexSettingsPageState
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appControllerProvider);
-    final controller = ref.read(appControllerProvider.notifier);
     if (!_hasLoadedSettings && !state.isInitializing) {
       _syncFromSettings(state.indexSettings);
     }
 
+    return _SettingsContent(
+      directoriesController: _directoriesController,
+      extensionsController: _extensionsController,
+      skipHiddenFiles: _skipHiddenFiles,
+      skipHiddenDirectories: _skipHiddenDirectories,
+      saving: _saving,
+      onBack: widget.onBack,
+      onSkipHiddenFilesChanged: (value) => setState(() {
+        _skipHiddenFiles = value;
+        _dirty = true;
+      }),
+      onSkipHiddenDirectoriesChanged: (value) => setState(() {
+        _skipHiddenDirectories = value;
+        _dirty = true;
+      }),
+      onChanged: () => setState(() => _dirty = true),
+      onRestoreDefaults: _restoreDefaults,
+      onSave: _save,
+    );
+  }
+}
+
+class FindoraIndexSettingsPage extends ConsumerWidget {
+  const FindoraIndexSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(appControllerProvider);
+    final controller = ref.read(appControllerProvider.notifier);
     return Scaffold(
       body: SafeArea(
         child: DecoratedBox(
@@ -110,43 +136,16 @@ class _FindoraIndexSettingsPageState
               FindoraHeader(
                 selectedSection: FindoraHeaderSection.tools,
                 onFilePressed: () => Navigator.of(context).pop(),
-                onLocationsPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const FindoraLocationsPage(),
-                    ),
-                  );
-                },
-                onFailuresPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const FindoraFailuresPage(),
-                    ),
-                  );
-                },
+                onLocationsPressed: () {},
+                onFailuresPressed: () {},
                 onIndexSettingsPressed: () {},
                 onReindexPressed: controller.reindex,
               ),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
-                  child: _SettingsContent(
-                    directoriesController: _directoriesController,
-                    extensionsController: _extensionsController,
-                    skipHiddenFiles: _skipHiddenFiles,
-                    skipHiddenDirectories: _skipHiddenDirectories,
-                    saving: _saving,
-                    onSkipHiddenFilesChanged: (value) => setState(() {
-                      _skipHiddenFiles = value;
-                      _dirty = true;
-                    }),
-                    onSkipHiddenDirectoriesChanged: (value) => setState(() {
-                      _skipHiddenDirectories = value;
-                      _dirty = true;
-                    }),
-                    onChanged: () => setState(() => _dirty = true),
-                    onRestoreDefaults: _restoreDefaults,
-                    onSave: _save,
+                  child: IndexSettingsView(
+                    onBack: () => Navigator.of(context).pop(),
                   ),
                 ),
               ),
@@ -166,6 +165,7 @@ class _SettingsContent extends StatelessWidget {
     required this.skipHiddenFiles,
     required this.skipHiddenDirectories,
     required this.saving,
+    this.onBack,
     required this.onSkipHiddenFilesChanged,
     required this.onSkipHiddenDirectoriesChanged,
     required this.onChanged,
@@ -178,6 +178,7 @@ class _SettingsContent extends StatelessWidget {
   final bool skipHiddenFiles;
   final bool skipHiddenDirectories;
   final bool saving;
+  final VoidCallback? onBack;
   final ValueChanged<bool> onSkipHiddenFilesChanged;
   final ValueChanged<bool> onSkipHiddenDirectoriesChanged;
   final VoidCallback onChanged;
@@ -199,7 +200,7 @@ class _SettingsContent extends StatelessWidget {
         children: <Widget>[
           TextButton.icon(
             key: const Key('back-to-search-control'),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: onBack ?? () => Navigator.of(context).pop(),
             icon: const Icon(Icons.arrow_back_rounded, size: 20),
             label: const Text('Back to search'),
             style: TextButton.styleFrom(
@@ -212,7 +213,7 @@ class _SettingsContent extends StatelessWidget {
             'Index settings',
             style: TextStyle(
               color: FindoraColors.cream,
-              fontSize: 24,
+              fontSize: 20,
               fontWeight: FontWeight.w700,
             ),
           ),

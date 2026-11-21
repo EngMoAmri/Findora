@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/core/theme/findora_theme.dart';
@@ -164,9 +165,9 @@ class _IndexSummary extends StatelessWidget {
           Icon(icon, color: iconColor, size: 22),
           const SizedBox(width: 7),
           Text(
-            _indexElapsedLabel(indexState.elapsedMs),
-            key: const Key('last-index-duration'),
-            style: const TextStyle(color: FindoraColors.muted, fontSize: 12),
+            _lastIndexTimeLabel(indexState.lastIndexedAtEpochMs),
+            key: const Key('last-index-time'),
+            style: const TextStyle(color: FindoraColors.muted, fontSize: 10),
           ),
         ],
       ),
@@ -193,7 +194,7 @@ class _FooterItem extends StatelessWidget {
         Icon(icon, color: iconColor, size: 20),
         const SizedBox(width: 7),
         DefaultTextStyle.merge(
-          style: const TextStyle(color: FindoraColors.cream, fontSize: 12),
+          style: const TextStyle(color: FindoraColors.cream, fontSize: 10),
           child: child,
         ),
       ],
@@ -215,9 +216,10 @@ class _FooterDivider extends StatelessWidget {
   }
 }
 
-String _indexElapsedLabel(int? elapsedMs) {
-  if (elapsedMs == null) return 'Last index: —';
-  return 'Last index: ${_formatElapsed(elapsedMs)}';
+String _lastIndexTimeLabel(int? epochMs) {
+  if (epochMs == null) return 'Last index: —';
+  final date = DateTime.fromMillisecondsSinceEpoch(epochMs).toLocal();
+  return 'Last index: ${DateFormat('M/d/yy h:mm a').format(date)}';
 }
 
 String _formatElapsed(int milliseconds) {

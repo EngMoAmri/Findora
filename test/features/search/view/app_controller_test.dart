@@ -219,7 +219,7 @@ void main() {
       watcher.emit(WatchEvent(ChangeType.MODIFY, '/documents/report.txt'));
       await Future<void>.delayed(const Duration(milliseconds: 900));
 
-      expect(worker.commands.whereType<StartIndexCommand>(), hasLength(1));
+      expect(worker.commands.whereType<RefreshIndexCommand>(), hasLength(1));
     });
   });
   _task64Tests();

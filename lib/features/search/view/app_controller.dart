@@ -38,6 +38,7 @@ final class AppController extends Notifier<FindoraState> {
   int _latestSearchRequestId = 0;
   Timer? _searchDebounce;
   Timer? _fileChangeDebounce;
+  final Set<String> _pendingChangedPaths = <String>{};
   final List<StreamSubscription<WatchEvent>> _fileWatchSubscriptions =
       <StreamSubscription<WatchEvent>>[];
   bool _pendingFileRefresh = false;
@@ -63,7 +64,7 @@ final class AppController extends Notifier<FindoraState> {
       unawaited(_eventSubscription.cancel());
       _worker.dispose();
     });
-    _initialization = _initialize();
+    _initialization = Future<void>.microtask(_initialize);
     unawaited(_initialization!);
     return FindoraState();
   }
@@ -100,6 +101,7 @@ final class AppController extends Notifier<FindoraState> {
             : 0,
         totalRoots: snapshot.selectedRootPaths.length,
         elapsedMs: snapshot.metadata.lastIndexDurationMs,
+        lastIndexedAtEpochMs: snapshot.metadata.lastIndexedAtEpochMs,
         accessFailures: snapshot.accessFailures,
       ),
     );
@@ -107,12 +109,7 @@ final class AppController extends Notifier<FindoraState> {
     try {
       await _worker.start();
       if (snapshot.selectedRootPaths.isNotEmpty) {
-        await _worker.send(
-          RestoreIndexCommand(
-            partitions: snapshot.partitions,
-            indexGeneration: _indexGeneration,
-          ),
-        );
+        await _restoreIndexInChunks(snapshot);
       }
     } on Object catch (_) {
       _markWorkerFailure('Unable to restore the indexing worker.');
@@ -123,6 +120,57 @@ final class AppController extends Notifier<FindoraState> {
       state = state.copyWith(isInitializing: false);
     }
   }
+
+  Future<void> _restoreIndexInChunks(PersistedIndexSnapshot snapshot) async {
+    const chunkSize = 512;
+    var sentChunk = false;
+
+    for (final partition in snapshot.partitions.values) {
+      var chunk = <String, FileRecord>{};
+      for (final entry in partition.recordsByAbsolutePath.entries) {
+        chunk[entry.key] = entry.value;
+        if (chunk.length < chunkSize) continue;
+
+        await _sendRestoreChunk(partition.rootPath, chunk, append: sentChunk);
+        sentChunk = true;
+        chunk = <String, FileRecord>{};
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      if (chunk.isNotEmpty || partition.recordsByAbsolutePath.isEmpty) {
+        await _sendRestoreChunk(partition.rootPath, chunk, append: sentChunk);
+        sentChunk = true;
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    await _worker.send(
+      RestoreIndexCommand(
+        partitions: const <String, RootIndexPartition>{},
+        indexGeneration: _indexGeneration,
+        append: sentChunk,
+        isFinal: true,
+      ),
+    );
+  }
+
+  Future<void> _sendRestoreChunk(
+    String rootPath,
+    Map<String, FileRecord> records, {
+    required bool append,
+  }) => _worker.send(
+    RestoreIndexCommand(
+      partitions: <String, RootIndexPartition>{
+        rootPath: RootIndexPartition(
+          rootPath: rootPath,
+          recordsByAbsolutePath: records,
+        ),
+      },
+      indexGeneration: _indexGeneration,
+      append: append,
+      isFinal: false,
+    ),
+  );
 
   Future<void> _waitUntilInitialized() async {
     final initialization = _initialization;
@@ -159,8 +207,14 @@ final class AppController extends Notifier<FindoraState> {
 
   void _onFileSystemChange(WatchEvent event) {
     if (_isDisposed) return;
-    if (event.type == ChangeType.REMOVE) {
-      _removeDisplayedResultsUnder(event.path);
+    try {
+      final normalizedPath = _pathPolicy.normalizeRoot(event.path);
+      _pendingChangedPaths.add(normalizedPath);
+      if (event.type == ChangeType.REMOVE) {
+        _removeDisplayedResultsUnder(normalizedPath);
+      }
+    } on ArgumentError {
+      return;
     }
 
     _fileChangeDebounce?.cancel();
@@ -170,8 +224,49 @@ final class AppController extends Notifier<FindoraState> {
         _pendingFileRefresh = true;
         return;
       }
-      unawaited(reindex());
+      unawaited(_dispatchPendingFileChanges());
     });
+  }
+
+  Future<void> _dispatchPendingFileChanges() async {
+    if (_isDisposed || _activeIndexRunId != null) return;
+    final paths = List<String>.from(_pendingChangedPaths);
+    _pendingChangedPaths.clear();
+    if (paths.isEmpty) return;
+    await _refreshChangedPaths(paths);
+  }
+
+  Future<void> _refreshChangedPaths(Iterable<String> paths) async {
+    await _waitUntilInitialized();
+    if (_isDisposed || state.selectedRootPaths.isEmpty) return;
+
+    final runId = ++_nextIndexRunId;
+    _activeIndexRunId = runId;
+    final previous = state.indexState;
+    state = state.copyWith(
+      indexState: IndexState(
+        status: IndexStatus.running,
+        runId: runId,
+        completedRoots: 0,
+        totalRoots: previous.totalRoots,
+        elapsedMs: previous.elapsedMs,
+        lastIndexedAtEpochMs: previous.lastIndexedAtEpochMs,
+      ),
+    );
+    try {
+      await _worker.send(
+        RefreshIndexCommand(
+          runId: runId,
+          changedPaths: paths,
+          settings: state.indexSettings,
+        ),
+      );
+    } on Object catch (_) {
+      if (_activeIndexRunId == runId) {
+        _activeIndexRunId = null;
+        _markWorkerFailure('Unable to update the changed files.');
+      }
+    }
   }
 
   void _removeDisplayedResultsUnder(String changedPath) {
@@ -207,12 +302,14 @@ final class AppController extends Notifier<FindoraState> {
   }
 
   void _schedulePendingFileRefresh() {
-    if (!_pendingFileRefresh || _isDisposed) return;
+    if ((!_pendingFileRefresh && _pendingChangedPaths.isEmpty) || _isDisposed) {
+      return;
+    }
     _pendingFileRefresh = false;
     _fileChangeDebounce?.cancel();
     _fileChangeDebounce = Timer(const Duration(milliseconds: 100), () {
       if (!_isDisposed && _activeIndexRunId == null) {
-        unawaited(reindex());
+        unawaited(_dispatchPendingFileChanges());
       }
     });
   }
@@ -320,6 +417,7 @@ final class AppController extends Notifier<FindoraState> {
         status: IndexStatus.idle,
         runId: previousIndex.runId,
         elapsedMs: previousIndex.elapsedMs,
+        lastIndexedAtEpochMs: previousIndex.lastIndexedAtEpochMs,
         accessFailures: previousIndex.accessFailures,
       ),
       locationError: null,
@@ -359,6 +457,7 @@ final class AppController extends Notifier<FindoraState> {
     await _waitUntilInitialized();
     if (_isDisposed) return;
     _pendingFileRefresh = false;
+    _pendingChangedPaths.clear();
     final priorRun = _activeIndexRunId;
     if (priorRun != null) {
       try {
@@ -380,6 +479,7 @@ final class AppController extends Notifier<FindoraState> {
         runId: runId,
         totalRoots: roots.length,
         elapsedMs: previous.elapsedMs,
+        lastIndexedAtEpochMs: previous.lastIndexedAtEpochMs,
       ),
     );
 
@@ -652,6 +752,8 @@ final class AppController extends Notifier<FindoraState> {
         _acceptRestoredIndex(event);
       case IndexCompletedEvent():
         _acceptCompletedIndex(event);
+      case IndexPatchedEvent():
+        _acceptPatchedIndex(event);
       case IndexCancelledEvent():
         _acceptCancellation(event);
       case SearchCompletedEvent():
@@ -681,6 +783,7 @@ final class AppController extends Notifier<FindoraState> {
         entriesExamined: event.entriesExamined,
         recordsCreated: event.recordsCreated,
         elapsedMs: previous.elapsedMs,
+        lastIndexedAtEpochMs: previous.lastIndexedAtEpochMs,
         accessFailures: previous.accessFailures,
       ),
     );
@@ -696,6 +799,10 @@ final class AppController extends Notifier<FindoraState> {
     _indexGeneration++;
 
     final previous = state.indexState;
+    final indexedAtEpochMs = ref
+        .read(clockProvider)
+        .now()
+        .millisecondsSinceEpoch;
     state = state.copyWith(
       fileRecordCount: _acceptedRecordCount(),
       indexState: IndexState(
@@ -708,6 +815,7 @@ final class AppController extends Notifier<FindoraState> {
         entriesExamined: previous.entriesExamined,
         recordsCreated: previous.recordsCreated,
         elapsedMs: event.elapsedMs,
+        lastIndexedAtEpochMs: indexedAtEpochMs,
         accessFailures: event.accessFailures,
       ),
     );
@@ -718,10 +826,7 @@ final class AppController extends Notifier<FindoraState> {
         accessFailures: event.accessFailures,
         settings: state.indexSettings,
         metadata: PersistedIndexMetadata(
-          lastIndexedAtEpochMs: ref
-              .read(clockProvider)
-              .now()
-              .millisecondsSinceEpoch,
+          lastIndexedAtEpochMs: indexedAtEpochMs,
           lastIndexDurationMs: event.elapsedMs,
           lastIndexRunId: event.runId,
           indexGeneration: _indexGeneration,
@@ -729,6 +834,60 @@ final class AppController extends Notifier<FindoraState> {
           metadataReads: event.metadataReads,
           fingerprintComparisons: event.fingerprintComparisons,
           changedRecordsCreated: event.changedRecordsCreated,
+        ),
+      ),
+    );
+    _refreshCurrentSearch();
+    _schedulePendingFileRefresh();
+  }
+
+  void _acceptPatchedIndex(IndexPatchedEvent event) {
+    if (_activeIndexRunId != event.runId) return;
+    _activeIndexRunId = null;
+    _acceptedPartitions.addAll(event.partitions);
+    _indexGeneration++;
+
+    final previous = state.indexState;
+    final retainedFailures = previous.accessFailures.where(
+      (failure) => !event.affectedRootPaths.any(
+        (root) => _pathPolicy.isWithin(failure.path, root),
+      ),
+    );
+    final accessFailures = <AccessFailure>[
+      ...retainedFailures,
+      ...event.accessFailures,
+    ];
+    final indexedAtEpochMs = ref
+        .read(clockProvider)
+        .now()
+        .millisecondsSinceEpoch;
+    state = state.copyWith(
+      fileRecordCount: _acceptedRecordCount(),
+      indexState: IndexState(
+        status: accessFailures.isEmpty
+            ? IndexStatus.completed
+            : IndexStatus.completedWithAccessFailures,
+        runId: event.runId,
+        completedRoots: previous.totalRoots,
+        totalRoots: previous.totalRoots,
+        entriesExamined: previous.entriesExamined,
+        recordsCreated: previous.recordsCreated,
+        elapsedMs: event.elapsedMs,
+        lastIndexedAtEpochMs: indexedAtEpochMs,
+        accessFailures: accessFailures,
+      ),
+    );
+    _persistSnapshot(
+      PersistedIndexSnapshot(
+        selectedRootPaths: state.selectedRootPaths,
+        partitions: _acceptedPartitions,
+        accessFailures: accessFailures,
+        settings: state.indexSettings,
+        metadata: PersistedIndexMetadata(
+          lastIndexedAtEpochMs: indexedAtEpochMs,
+          lastIndexDurationMs: event.elapsedMs,
+          lastIndexRunId: event.runId,
+          indexGeneration: _indexGeneration,
         ),
       ),
     );
@@ -746,6 +905,7 @@ final class AppController extends Notifier<FindoraState> {
         status: IndexStatus.idle,
         runId: event.runId,
         elapsedMs: previous.elapsedMs,
+        lastIndexedAtEpochMs: previous.lastIndexedAtEpochMs,
         accessFailures: previous.accessFailures,
       ),
     );
@@ -810,6 +970,7 @@ final class AppController extends Notifier<FindoraState> {
         entriesExamined: previous.entriesExamined,
         recordsCreated: previous.recordsCreated,
         elapsedMs: previous.elapsedMs,
+        lastIndexedAtEpochMs: previous.lastIndexedAtEpochMs,
         accessFailures: previous.accessFailures,
         error: message,
       ),

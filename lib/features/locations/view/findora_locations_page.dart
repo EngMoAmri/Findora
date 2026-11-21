@@ -53,7 +53,7 @@ class FindoraLocationsPage extends ConsumerWidget {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
-                  child: _LocationsContent(
+                  child: LocationsView(
                     state: state,
                     onAddLocation: controller.selectLocations,
                     onRemoveLocation: controller.removeLocation,
@@ -69,16 +69,19 @@ class FindoraLocationsPage extends ConsumerWidget {
   }
 }
 
-class _LocationsContent extends StatelessWidget {
-  const _LocationsContent({
+class LocationsView extends StatelessWidget {
+  const LocationsView({
     required this.state,
     required this.onAddLocation,
     required this.onRemoveLocation,
+    this.onBack,
+    super.key,
   });
 
   final FindoraState state;
   final VoidCallback onAddLocation;
   final Future<void> Function(String path) onRemoveLocation;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -95,7 +98,7 @@ class _LocationsContent extends StatelessWidget {
         children: <Widget>[
           TextButton.icon(
             key: const Key('back-to-search-control'),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: onBack ?? () => Navigator.of(context).pop(),
             icon: const Icon(Icons.arrow_back_rounded, size: 20),
             label: const Text('Back to search'),
             style: TextButton.styleFrom(
@@ -115,7 +118,7 @@ class _LocationsContent extends StatelessWidget {
                       'Locations',
                       style: TextStyle(
                         color: FindoraColors.cream,
-                        fontSize: 24,
+                        fontSize: 20,
                         fontWeight: FontWeight.w700,
                       ),
                     ),

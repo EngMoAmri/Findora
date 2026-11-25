@@ -63,6 +63,49 @@ final class SearchMatcher {
   /// Callers are responsible for query-length validation. The ordering of these
   /// checks gives contiguous filename matches precedence over directory matches
   /// and fuzzy-only matches, as required by the search relevance policy.
+  SearchMatch? matchAny(FileRecord record, Iterable<String> normalizedTerms) {
+    SearchMatch? strongest;
+    for (final term in normalizedTerms) {
+      final candidate = match(record, term);
+      if (candidate == null) continue;
+      if (strongest == null ||
+          candidate.sortKey.compareTo(strongest.sortKey) < 0) {
+        strongest = candidate;
+      }
+    }
+    return strongest;
+  }
+
+  SearchMatch? matchFileNameAny(
+    FileRecord record,
+    Iterable<String> normalizedTerms,
+  ) {
+    SearchMatch? strongest;
+    final foldedName = caseFold(record.name);
+    for (final term in normalizedTerms) {
+      final matchKind = _matchKind(foldedName, '', term);
+      if (matchKind == null) continue;
+      final candidate = SearchMatch(
+        record: record,
+        matchKind: matchKind,
+        sortKey: SearchSortKey(
+          matchRank: matchKind.index,
+          fuzzySkippedCharacters: matchKind == SearchMatchKind.fuzzy
+              ? _fuzzySkippedCharacters(foldedName, term)
+              : 0,
+          foldedName: foldedName,
+          foldedDirectoryPath: caseFold(record.directoryPath),
+          absolutePath: record.absolutePath,
+        ),
+      );
+      if (strongest == null ||
+          candidate.sortKey.compareTo(strongest.sortKey) < 0) {
+        strongest = candidate;
+      }
+    }
+    return strongest;
+  }
+
   SearchMatch? match(FileRecord record, String normalizedQuery) {
     if (normalizedQuery.isEmpty) {
       return null;

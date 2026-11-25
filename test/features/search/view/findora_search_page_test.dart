@@ -49,6 +49,30 @@ void main() {
     expect(find.text('Page 0 of 0'), findsOneWidget);
   });
 
+  testWidgets('AI mode shows an explicit Search button', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [indexSearchWorkerProvider.overrideWithValue(_IdleWorker())],
+        child: const FindoraApp(),
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      find.byKey(const Key('submit-natural-language-search')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const Key('natural-language-search-toggle')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('submit-natural-language-search')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('Ctrl+F returns focus to the search input', (
     WidgetTester tester,
   ) async {

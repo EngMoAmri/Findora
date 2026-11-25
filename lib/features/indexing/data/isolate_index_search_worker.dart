@@ -796,12 +796,19 @@ final class _WorkerRuntime {
     // The index remains entirely in this isolate. Only the ordered result DTOs
     // and aggregate page metadata cross back to the UI isolate.
     final stopwatch = Stopwatch()..start();
-    final evaluation = const SearchEvaluator().evaluate(
-      _partitions.values.expand(
-        (partition) => partition.recordsByAbsolutePath.values,
-      ),
-      command.query,
-    );
+    final evaluation = command.structuredQuery == null
+        ? const SearchEvaluator().evaluate(
+            _partitions.values.expand(
+              (partition) => partition.recordsByAbsolutePath.values,
+            ),
+            command.query,
+          )
+        : const SearchEvaluator().evaluateStructured(
+            _partitions.values.expand(
+              (partition) => partition.recordsByAbsolutePath.values,
+            ),
+            command.structuredQuery!,
+          );
     stopwatch.stop();
 
     _sendEvent(

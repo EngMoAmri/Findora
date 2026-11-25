@@ -10,6 +10,7 @@ import 'package:findora/core/services/application_services.dart';
 import 'package:findora/core/locations/selected_location_reducers.dart';
 import 'package:findora/core/search/search_evaluator.dart';
 import 'package:findora/core/search/search_matcher.dart';
+import 'package:findora/features/ai/domain/ai_services.dart';
 import 'package:findora/core/di/providers.dart';
 import 'package:findora/features/search/domain/index_cache_repository.dart';
 import 'package:findora/features/search/domain/persisted_index_snapshot.dart';
@@ -31,6 +32,7 @@ final class AppController extends Notifier<FindoraState> {
   final Map<int, int> _rootCountsByRun = <int, int>{};
 
   late final IndexSearchWorker _worker;
+  late final NaturalLanguageQueryParser _naturalLanguageParser;
   late final StreamSubscription<WorkerEvent> _eventSubscription;
   int? _activeIndexRunId;
   int _nextIndexRunId = 0;
@@ -50,6 +52,7 @@ final class AppController extends Notifier<FindoraState> {
   @override
   FindoraState build() {
     _worker = ref.watch(indexSearchWorkerProvider);
+    _naturalLanguageParser = ref.watch(naturalLanguageQueryParserProvider);
     _cacheRepository = ref.watch(indexCacheRepositoryProvider);
     _eventSubscription = _worker.events.listen(
       _onWorkerEvent,
@@ -89,6 +92,7 @@ final class AppController extends Notifier<FindoraState> {
       selectedRootPaths: snapshot.selectedRootPaths,
       fileRecordCount: snapshot.fileRecordCount,
       indexSettings: snapshot.settings,
+      preferences: snapshot.searchPreferences,
       indexState: IndexState(
         status: hasCompletedIndex
             ? snapshot.accessFailures.isEmpty
@@ -342,6 +346,54 @@ final class AppController extends Notifier<FindoraState> {
     await reindex();
   }
 
+  Future<void> updateSearchPreferences(SearchPreferences preferences) async {
+    await _waitUntilInitialized();
+    if (_isDisposed || preferences == state.preferences) return;
+    state = state.copyWith(preferences: preferences);
+    try {
+      await _enqueuePersistence(
+        () => _cacheRepository.saveSearchPreferences(preferences),
+      );
+    } on Object {
+      // In-memory preferences remain usable for this session.
+    }
+  }
+
+  Future<void> setNaturalLanguageSearchEnabled(bool enabled) async {
+    await updateSearchPreferences(
+      state.preferences.copyWith(naturalLanguageSearchEnabled: enabled),
+    );
+    if (enabled) {
+      _searchDebounce?.cancel();
+      state = state.copyWith(
+        orderedResults: const <SearchResult>[],
+        currentPageIndex: 0,
+        selectedResultId: null,
+        searchState: SearchState(requestId: ++_latestSearchRequestId),
+      );
+    } else {
+      _refreshCurrentSearch();
+    }
+  }
+
+  Future<void> updateFileCategories(
+    Iterable<FileCategoryDefinition> categories,
+  ) => updateSearchPreferences(
+    state.preferences.copyWith(categories: categories),
+  );
+
+  Future<void> updateCloudAiSettings({
+    required String apiKey,
+    required String baseUrl,
+    required String model,
+  }) => updateSearchPreferences(
+    state.preferences.copyWith(
+      cloudApiKey: apiKey.trim(),
+      cloudBaseUrl: baseUrl.trim(),
+      cloudModel: model.trim(),
+    ),
+  );
+
   /// Opens the native folder chooser and atomically admits one accessible root.
   ///
   /// A picker cancellation leaves the current state unchanged. Rejections keep
@@ -500,7 +552,44 @@ final class AppController extends Notifier<FindoraState> {
     }
   }
 
-  /// Schedules a valid nonempty query for a single worker evaluation after
+  /// Updates the AI-mode draft without sending it to the parser or worker.
+  void setQueryDraft(String query) {
+    if (_isDisposed || query == state.query) return;
+    _searchDebounce?.cancel();
+    final requestId = ++_latestSearchRequestId;
+    final validation = validateSearchQuery(query);
+    if (validation.kind == QueryValidationKind.empty) {
+      state = state.copyWith(
+        query: query,
+        orderedResults: const <SearchResult>[],
+        currentPageIndex: 0,
+        selectedResultId: null,
+        searchState: SearchState(requestId: requestId),
+      );
+      return;
+    }
+    if (validation.kind == QueryValidationKind.tooLong) {
+      state = state.copyWith(
+        query: query,
+        searchState: SearchState(
+          requestId: requestId,
+          status: SearchStatus.warning,
+          warning:
+              'Search queries can contain at most '
+              '$maximumSearchQueryCodePoints Unicode code points.',
+        ),
+      );
+      return;
+    }
+    state = state.copyWith(
+      query: query,
+      searchState: SearchState(requestId: requestId),
+    );
+  }
+
+  /// Submits the current AI-mode draft for cloud interpretation and search.
+  void submitSearch() => _refreshCurrentSearch();
+
   /// the required quiet interval. Invalid queries never reach the worker.
   void setQuery(String query) {
     if (_isDisposed || query == state.query) return;
@@ -720,6 +809,38 @@ final class AppController extends Notifier<FindoraState> {
         totalCount: previous.totalCount,
       ),
     );
+    FileSearchQuery? structuredQuery;
+    if (state.preferences.naturalLanguageSearchEnabled) {
+      try {
+        structuredQuery = await _naturalLanguageParser.parse(
+          query: query,
+          preferences: state.preferences,
+          clock: ref.read(clockProvider),
+        );
+      } on QueryNotUnderstoodException catch (error) {
+        _rejectNaturalLanguageSearch(requestId, error.message);
+        return;
+      } on CloudAiConfigurationException catch (error) {
+        _rejectNaturalLanguageSearch(requestId, error.message);
+        return;
+      } on Object catch (error) {
+        _rejectNaturalLanguageSearch(
+          requestId,
+          'Unable to interpret the search with the cloud provider: $error',
+        );
+        return;
+      }
+      if (_isDisposed ||
+          requestId != _latestSearchRequestId ||
+          query != state.query ||
+          !state.preferences.naturalLanguageSearchEnabled) {
+        return;
+      }
+    }
+    if (structuredQuery != null) {
+      await _dispatchSqlSearch(requestId, structuredQuery);
+      return;
+    }
     try {
       await _worker.send(
         SearchCommand(
@@ -741,6 +862,62 @@ final class AppController extends Notifier<FindoraState> {
         ),
       );
     }
+  }
+
+  Future<void> _dispatchSqlSearch(int requestId, FileSearchQuery query) async {
+    try {
+      await _persistenceQueue;
+      final evaluation = await _cacheRepository.searchFiles(
+        query: query,
+        selectedRootPaths: state.selectedRootPaths,
+      );
+      if (_isDisposed || requestId != _latestSearchRequestId) return;
+      final results = evaluation.records
+          .map(_sqlSearchResult)
+          .toList(growable: false);
+      state = state.copyWith(
+        orderedResults: results,
+        currentPageIndex: 0,
+        selectedResultId: null,
+        searchState: SearchState(
+          requestId: requestId,
+          status: SearchStatus.completed,
+          totalCount: evaluation.totalCount,
+        ),
+      );
+    } on Object catch (error) {
+      if (_isDisposed || requestId != _latestSearchRequestId) return;
+      _rejectNaturalLanguageSearch(
+        requestId,
+        'Unable to run the structured SQLite search: $error',
+      );
+    }
+  }
+
+  SearchResult _sqlSearchResult(FileRecord record) => SearchResult(
+    record: record,
+    matchKind: SearchMatchKind.nameSubstring,
+    sortKey: SearchSortKey(
+      matchRank: SearchMatchKind.nameSubstring.index,
+      fuzzySkippedCharacters: 0,
+      foldedName: caseFold(record.name),
+      foldedDirectoryPath: caseFold(record.directoryPath),
+      absolutePath: record.absolutePath,
+    ),
+  );
+
+  void _rejectNaturalLanguageSearch(int requestId, String warning) {
+    if (_isDisposed || requestId != _latestSearchRequestId) return;
+    state = state.copyWith(
+      orderedResults: const <SearchResult>[],
+      currentPageIndex: 0,
+      selectedResultId: null,
+      searchState: SearchState(
+        requestId: requestId,
+        status: SearchStatus.warning,
+        warning: warning,
+      ),
+    );
   }
 
   void _onWorkerEvent(WorkerEvent event) {
@@ -825,6 +1002,7 @@ final class AppController extends Notifier<FindoraState> {
         partitions: _acceptedPartitions,
         accessFailures: event.accessFailures,
         settings: state.indexSettings,
+        searchPreferences: state.preferences,
         metadata: PersistedIndexMetadata(
           lastIndexedAtEpochMs: indexedAtEpochMs,
           lastIndexDurationMs: event.elapsedMs,
@@ -883,6 +1061,7 @@ final class AppController extends Notifier<FindoraState> {
         partitions: _acceptedPartitions,
         accessFailures: accessFailures,
         settings: state.indexSettings,
+        searchPreferences: state.preferences,
         metadata: PersistedIndexMetadata(
           lastIndexedAtEpochMs: indexedAtEpochMs,
           lastIndexDurationMs: event.elapsedMs,

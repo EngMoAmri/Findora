@@ -224,50 +224,53 @@ class _SettingsContent extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Expanded(
-            child: ListView(
-              children: <Widget>[
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  value: skipHiddenDirectories,
-                  onChanged: onSkipHiddenDirectoriesChanged,
-                  title: const Text('Skip hidden directories'),
-                  subtitle: const Text(
-                    'Avoid folders such as .git and .dart_tool.',
+            child: Material(
+              color: Colors.transparent,
+              child: ListView(
+                children: <Widget>[
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: skipHiddenDirectories,
+                    onChanged: onSkipHiddenDirectoriesChanged,
+                    title: const Text('Skip hidden directories'),
+                    subtitle: const Text(
+                      'Avoid folders such as .git and .dart_tool.',
+                    ),
                   ),
-                ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  value: skipHiddenFiles,
-                  onChanged: onSkipHiddenFilesChanged,
-                  title: const Text('Skip hidden files'),
-                  subtitle: const Text(
-                    'Ignore files whose names start with a dot.',
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: skipHiddenFiles,
+                    onChanged: onSkipHiddenFilesChanged,
+                    title: const Text('Skip hidden files'),
+                    subtitle: const Text(
+                      'Ignore files whose names start with a dot.',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: directoriesController,
-                  onChanged: (_) => onChanged(),
-                  decoration: const InputDecoration(
-                    labelText: 'Excluded directory names',
-                    hintText: 'node_modules, build, dist',
-                    helperText:
-                        'Comma-separated names, without path separators.',
-                    prefixIcon: Icon(Icons.folder_off_rounded),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: directoriesController,
+                    onChanged: (_) => onChanged(),
+                    decoration: const InputDecoration(
+                      labelText: 'Excluded directory names',
+                      hintText: 'node_modules, build, dist',
+                      helperText:
+                          'Comma-separated names, without path separators.',
+                      prefixIcon: Icon(Icons.folder_off_rounded),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: extensionsController,
-                  onChanged: (_) => onChanged(),
-                  decoration: const InputDecoration(
-                    labelText: 'Excluded file extensions',
-                    hintText: 'log, tmp, cache',
-                    helperText: 'Comma-separated extensions, without dots.',
-                    prefixIcon: Icon(Icons.description_outlined),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: extensionsController,
+                    onChanged: (_) => onChanged(),
+                    decoration: const InputDecoration(
+                      labelText: 'Excluded file extensions',
+                      hintText: 'log, tmp, cache',
+                      helperText: 'Comma-separated extensions, without dots.',
+                      prefixIcon: Icon(Icons.description_outlined),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 14),

@@ -1,11 +1,15 @@
 export 'access_failure.dart';
 export 'action_result.dart';
+export 'file_category_definition.dart';
+export 'file_search_query.dart';
 export 'file_record.dart';
 export 'findora_state.dart';
 export 'index_settings.dart';
 export 'index_state.dart';
 export 'results_page_view_model.dart';
 export 'root_index_partition.dart';
+export 'search_preferences.dart';
 export 'search_result.dart';
 export 'search_sort_key.dart';
 export 'search_state.dart';
+export 'structured_search_query.dart';

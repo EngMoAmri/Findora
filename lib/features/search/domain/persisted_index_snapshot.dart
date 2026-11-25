@@ -35,13 +35,15 @@ final class PersistedIndexSnapshot {
     required Map<String, RootIndexPartition> partitions,
     required List<AccessFailure> accessFailures,
     IndexSettings? settings,
+    SearchPreferences? searchPreferences,
     this.metadata = const PersistedIndexMetadata(),
   }) : selectedRootPaths = List<String>.unmodifiable(selectedRootPaths),
        partitions = Map<String, RootIndexPartition>.unmodifiable(
          Map<String, RootIndexPartition>.from(partitions),
        ),
        accessFailures = List<AccessFailure>.unmodifiable(accessFailures),
-       settings = settings ?? IndexSettings() {
+       settings = settings ?? IndexSettings(),
+       searchPreferences = searchPreferences ?? SearchPreferences() {
     final roots = this.selectedRootPaths.toSet();
     if (roots.length != this.selectedRootPaths.length) {
       throw ArgumentError.value(
@@ -65,6 +67,7 @@ final class PersistedIndexSnapshot {
   final Map<String, RootIndexPartition> partitions;
   final List<AccessFailure> accessFailures;
   final IndexSettings settings;
+  final SearchPreferences searchPreferences;
   final PersistedIndexMetadata metadata;
 
   int get fileRecordCount => partitions.values.fold<int>(

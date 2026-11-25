@@ -2,6 +2,7 @@ import 'action_result.dart';
 import 'index_settings.dart';
 import 'index_state.dart';
 import 'model_helpers.dart';
+import 'search_preferences.dart';
 import 'search_result.dart';
 import 'search_state.dart';
 
@@ -20,6 +21,7 @@ final class FindoraState {
     this.currentPageIndex = 0,
     this.isInitializing = true,
     IndexSettings? indexSettings,
+    SearchPreferences? preferences,
     this.selectedResultId,
     this.locationError,
     this.lastActionResult,
@@ -27,6 +29,7 @@ final class FindoraState {
        indexState = indexState ?? IndexState.idle(),
        searchState = searchState ?? SearchState.idle(),
        indexSettings = indexSettings ?? IndexSettings(),
+       preferences = preferences ?? SearchPreferences(),
        orderedResults = List<SearchResult>.unmodifiable(orderedResults) {
     if (currentPageIndex < 0 || fileRecordCount < 0) {
       throw ArgumentError(
@@ -63,6 +66,7 @@ final class FindoraState {
   final IndexState indexState;
   final SearchState searchState;
   final IndexSettings indexSettings;
+  final SearchPreferences preferences;
   final List<SearchResult> orderedResults;
   final int fileRecordCount;
   final int currentPageIndex;
@@ -77,6 +81,7 @@ final class FindoraState {
     IndexState? indexState,
     SearchState? searchState,
     IndexSettings? indexSettings,
+    SearchPreferences? preferences,
     List<SearchResult>? orderedResults,
     int? fileRecordCount,
     int? currentPageIndex,
@@ -90,6 +95,7 @@ final class FindoraState {
     indexState: indexState ?? this.indexState,
     searchState: searchState ?? this.searchState,
     indexSettings: indexSettings ?? this.indexSettings,
+    preferences: preferences ?? this.preferences,
     orderedResults: orderedResults ?? this.orderedResults,
     fileRecordCount: fileRecordCount ?? this.fileRecordCount,
     currentPageIndex: currentPageIndex ?? this.currentPageIndex,
@@ -113,6 +119,7 @@ final class FindoraState {
       indexState == other.indexState &&
       searchState == other.searchState &&
       indexSettings == other.indexSettings &&
+      preferences == other.preferences &&
       modelListsEqual(orderedResults, other.orderedResults) &&
       fileRecordCount == other.fileRecordCount &&
       currentPageIndex == other.currentPageIndex &&
@@ -128,6 +135,7 @@ final class FindoraState {
     indexState,
     searchState,
     indexSettings,
+    preferences,
     Object.hashAll(orderedResults),
     fileRecordCount,
     currentPageIndex,

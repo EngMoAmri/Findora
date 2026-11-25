@@ -7,7 +7,14 @@ enum FindoraHeaderSection { file, tools, help }
 
 enum _FileMenuAction { open, reveal, copyPath, clearSearch, exit }
 
-enum _ToolMenuAction { locations, failures, indexSettings, reindex }
+enum _ToolMenuAction {
+  locations,
+  failures,
+  indexSettings,
+  fileCategories,
+  cloudAiSettings,
+  reindex,
+}
 
 class FindoraHeader extends StatelessWidget {
   const FindoraHeader({
@@ -22,6 +29,8 @@ class FindoraHeader extends StatelessWidget {
     this.onLocationsPressed,
     this.onFailuresPressed,
     this.onIndexSettingsPressed,
+    this.onFileCategoriesPressed,
+    this.onCloudAiSettingsPressed,
     this.onReindexPressed,
     this.onHelpPressed,
     super.key,
@@ -38,6 +47,8 @@ class FindoraHeader extends StatelessWidget {
   final VoidCallback? onLocationsPressed;
   final VoidCallback? onFailuresPressed;
   final VoidCallback? onIndexSettingsPressed;
+  final VoidCallback? onFileCategoriesPressed;
+  final VoidCallback? onCloudAiSettingsPressed;
   final VoidCallback? onReindexPressed;
   final VoidCallback? onHelpPressed;
 
@@ -291,6 +302,10 @@ class FindoraHeader extends StatelessWidget {
                                 onFailuresPressed?.call();
                               case _ToolMenuAction.indexSettings:
                                 onIndexSettingsPressed?.call();
+                              case _ToolMenuAction.fileCategories:
+                                onFileCategoriesPressed?.call();
+                              case _ToolMenuAction.cloudAiSettings:
+                                onCloudAiSettingsPressed?.call();
                               case _ToolMenuAction.reindex:
                                 onReindexPressed?.call();
                             }
@@ -321,6 +336,24 @@ class FindoraHeader extends StatelessWidget {
                                   child: const _ToolMenuEntry(
                                     icon: Icons.tune_rounded,
                                     label: 'Index settings',
+                                  ),
+                                ),
+                                PopupMenuItem<_ToolMenuAction>(
+                                  key: const Key(
+                                    'tools-file-categories-control',
+                                  ),
+                                  value: _ToolMenuAction.fileCategories,
+                                  child: const _ToolMenuEntry(
+                                    icon: Icons.category_rounded,
+                                    label: 'File categories',
+                                  ),
+                                ),
+                                PopupMenuItem<_ToolMenuAction>(
+                                  key: const Key('tools-ai-settings-control'),
+                                  value: _ToolMenuAction.cloudAiSettings,
+                                  child: const _ToolMenuEntry(
+                                    icon: Icons.cloud_rounded,
+                                    label: 'AI settings',
                                   ),
                                 ),
                                 const PopupMenuDivider(height: 8),

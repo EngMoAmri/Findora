@@ -11,6 +11,13 @@ abstract interface class IndexCacheRepository {
 
   Future<void> saveIndexSettings(IndexSettings settings);
 
+  Future<void> saveSearchPreferences(SearchPreferences preferences);
+
+  Future<FileSearchResults> searchFiles({
+    required FileSearchQuery query,
+    required Iterable<String> selectedRootPaths,
+  });
+
   Future<void> removeRoots(Iterable<String> rootPaths);
 
   Future<void> saveCompletedIndex(PersistedIndexSnapshot snapshot);

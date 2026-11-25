@@ -9,6 +9,8 @@ import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/core/theme/findora_theme.dart';
 import 'package:findora/features/locations/view/findora_locations_page.dart';
 import 'package:findora/features/search/view/app_controller.dart';
+import 'package:findora/features/search/view/findora_ai_settings_page.dart';
+import 'package:findora/features/search/view/findora_file_categories_settings_page.dart';
 import 'package:findora/features/search/view/findora_failures_page.dart';
 import 'package:findora/features/search/view/findora_help_page.dart';
 import 'package:findora/features/search/view/findora_index_settings_page.dart';
@@ -37,7 +39,15 @@ class FindoraApp extends ConsumerWidget {
   }
 }
 
-enum _ShellPage { search, locations, failures, indexSettings, help }
+enum _ShellPage {
+  search,
+  locations,
+  failures,
+  indexSettings,
+  fileCategories,
+  cloudAiSettings,
+  help,
+}
 
 class FindoraShell extends ConsumerStatefulWidget {
   const FindoraShell({super.key});
@@ -125,6 +135,10 @@ class _FindoraShellState extends ConsumerState<FindoraShell> {
                 onFailuresPressed: () => _showPage(_ShellPage.failures),
                 onIndexSettingsPressed: () =>
                     _showPage(_ShellPage.indexSettings),
+                onFileCategoriesPressed: () =>
+                    _showPage(_ShellPage.fileCategories),
+                onCloudAiSettingsPressed: () =>
+                    _showPage(_ShellPage.cloudAiSettings),
                 onHelpPressed: () => _showPage(_ShellPage.help),
                 onReindexPressed: controller.reindex,
               ),
@@ -162,6 +176,16 @@ class _FindoraShellState extends ConsumerState<FindoraShell> {
       _ShellPage.indexSettings => Padding(
         padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
         child: IndexSettingsView(onBack: () => _showPage(_ShellPage.search)),
+      ),
+      _ShellPage.fileCategories => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
+        child: FileCategoriesSettingsView(
+          onBack: () => _showPage(_ShellPage.search),
+        ),
+      ),
+      _ShellPage.cloudAiSettings => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
+        child: CloudAiSettingsView(onBack: () => _showPage(_ShellPage.search)),
       ),
       _ShellPage.help => Padding(
         padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),

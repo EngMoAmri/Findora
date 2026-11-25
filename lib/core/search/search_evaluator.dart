@@ -98,6 +98,107 @@ final class SearchEvaluator {
     );
   }
 
+  SearchEvaluation evaluateStructured(
+    Iterable<FileRecord> records,
+    StructuredSearchQuery query,
+  ) {
+    if (!query.understood) {
+      return SearchEvaluation(
+        queryValidation: validateSearchQuery('structured'),
+        orderedResults: const <SearchResult>[],
+      );
+    }
+
+    final matches = <SearchResult>[];
+    final extensionSet = query.extensions.map(caseFold).toSet();
+    for (final record in records) {
+      if (query.modifiedFromEpochMs != null &&
+          record.modifiedAtEpochMs < query.modifiedFromEpochMs!) {
+        continue;
+      }
+      if (query.modifiedUntilEpochMs != null &&
+          record.modifiedAtEpochMs >= query.modifiedUntilEpochMs!) {
+        continue;
+      }
+      if (extensionSet.isNotEmpty &&
+          !extensionSet.contains(caseFold(record.extension))) {
+        continue;
+      }
+
+      final match = matcher.matchFileNameAny(record, query.nameTerms);
+      if (query.nameTerms.isNotEmpty && match == null) {
+        continue;
+      }
+      final result =
+          match?.toSearchResult() ??
+          SearchResult(
+            record: record,
+            matchKind: SearchMatchKind.nameSubstring,
+            sortKey: SearchSortKey(
+              matchRank: SearchMatchKind.nameSubstring.index,
+              fuzzySkippedCharacters: 0,
+              foldedName: caseFold(record.name),
+              foldedDirectoryPath: caseFold(record.directoryPath),
+              absolutePath: record.absolutePath,
+            ),
+          );
+      matches.add(result);
+    }
+
+    matches.sort(
+      (left, right) => _compareStructuredResults(left, right, query.sort),
+    );
+    return SearchEvaluation(
+      queryValidation: validateSearchQuery('structured'),
+      orderedResults: matches,
+    );
+  }
+
+  static int _compareStructuredResults(
+    SearchResult left,
+    SearchResult right,
+    StructuredSearchSort sort,
+  ) {
+    if (sort == StructuredSearchSort.relevance) {
+      return _compareMatches(
+        SearchMatch(
+          record: left.record,
+          matchKind: left.matchKind,
+          sortKey: left.sortKey,
+        ),
+        SearchMatch(
+          record: right.record,
+          matchKind: right.matchKind,
+          sortKey: right.sortKey,
+        ),
+      );
+    }
+
+    var comparison = switch (sort) {
+      StructuredSearchSort.sizeDescending => right.record.sizeBytes.compareTo(
+        left.record.sizeBytes,
+      ),
+      StructuredSearchSort.sizeAscending => left.record.sizeBytes.compareTo(
+        right.record.sizeBytes,
+      ),
+      StructuredSearchSort.modifiedDescending =>
+        right.record.modifiedAtEpochMs.compareTo(left.record.modifiedAtEpochMs),
+      StructuredSearchSort.modifiedAscending =>
+        left.record.modifiedAtEpochMs.compareTo(right.record.modifiedAtEpochMs),
+      StructuredSearchSort.relevance => 0,
+    };
+    if (comparison != 0) return comparison;
+    comparison = caseFold(
+      left.record.name,
+    ).compareTo(caseFold(right.record.name));
+    if (comparison != 0) return comparison;
+    comparison = caseFold(
+      left.record.directoryPath,
+    ).compareTo(caseFold(right.record.directoryPath));
+    if (comparison != 0) return comparison;
+    return left.record.absolutePath.compareTo(right.record.absolutePath);
+  }
+
   static int _compareMatches(SearchMatch left, SearchMatch right) {
     final sortKeyComparison = left.sortKey.compareTo(right.sortKey);
     if (sortKeyComparison != 0) {

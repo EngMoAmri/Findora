@@ -112,6 +112,13 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
         );
       }
 
+      final previousWarning = previous?.searchState.warning;
+      if (next.searchState.warning != null &&
+          next.searchState.warning != previousWarning) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(next.searchState.warning!)));
+      }
       final previousNotice = previous == null
           ? null
           : _noticeForState(previous);
@@ -171,6 +178,10 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
                 controller: controller,
                 searchController: _searchController,
                 searchFocusNode: _searchFocusNode,
+                naturalLanguageEnabled:
+                    state.preferences.naturalLanguageSearchEnabled,
+                onNaturalLanguageChanged:
+                    controller.setNaturalLanguageSearchEnabled,
               ),
               Expanded(
                 child: LayoutBuilder(
@@ -216,7 +227,6 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
 
 String? _noticeForState(FindoraState state) =>
     state.locationError ??
-    state.searchState.warning ??
     state.searchState.error ??
     _actionError(state.lastActionResult);
 

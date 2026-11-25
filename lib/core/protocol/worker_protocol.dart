@@ -239,6 +239,7 @@ final class SearchCommand extends WorkerCommand {
     required this.requestId,
     required this.indexGeneration,
     required this.query,
+    this.structuredQuery,
   }) {
     if (requestId < 0 || indexGeneration < 0) {
       throw ArgumentError(
@@ -253,6 +254,10 @@ final class SearchCommand extends WorkerCommand {
   final int indexGeneration;
   final String query;
 
+  /// When present, the worker evaluates this validated request instead of
+  /// applying the regular raw-text matcher.
+  final StructuredSearchQuery? structuredQuery;
+
   @override
   String get type => typeName;
 
@@ -262,12 +267,18 @@ final class SearchCommand extends WorkerCommand {
       'requestId': requestId,
       'indexGeneration': indexGeneration,
       'query': query,
+      if (structuredQuery != null) 'structuredQuery': structuredQuery!.toDto(),
     });
 
   factory SearchCommand.fromDto(Map<Object?, Object?> dto) => SearchCommand(
     requestId: _int(dto, 'requestId'),
     indexGeneration: _int(dto, 'indexGeneration'),
     query: _string(dto, 'query'),
+    structuredQuery: dto['structuredQuery'] is Map
+        ? StructuredSearchQuery.fromDto(
+            _map(dto['structuredQuery'], 'structuredQuery'),
+          )
+        : null,
   );
 }
 

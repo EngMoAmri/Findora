@@ -54,13 +54,25 @@ class HelpView extends StatelessWidget {
                   icon: Icons.search_rounded,
                   title: 'Search files',
                   text:
-                      'Type a filename, extension, or folder name in the search box. Results update as you type. Press Escape to clear the search.',
+                      'Type a filename, extension, or folder name in the search box. Results update as you type.',
                 ),
                 _HelpSection(
                   icon: Icons.folder_open_rounded,
                   title: 'Choose locations',
                   text:
                       'Open Tools → Locations to add or remove folders from the index. Only selected folders and their accessible contents are searched.',
+                ),
+                _HelpSection(
+                  icon: Icons.category_rounded,
+                  title: 'Natural-language file categories',
+                  text:
+                      'Open Tools → File categories to define names such as images, videos, or documents and their extensions. Findora uses these categories when interpreting natural-language searches.',
+                ),
+                _HelpSection(
+                  icon: Icons.cloud_rounded,
+                  title: 'Natural-language AI settings',
+                  text:
+                      'Open Tools → AI settings to configure the OpenAI-compatible provider. Findora uses this provider to interpret natural-language searches when Natural language mode is enabled.',
                 ),
                 _HelpSection(
                   icon: Icons.tune_rounded,
@@ -79,12 +91,6 @@ class HelpView extends StatelessWidget {
                   title: 'Work with a result',
                   text:
                       'Click a result to select it, double-click to open it, or right-click for Open, Reveal, and Copy path actions. The File menu contains the same actions for the selected result.',
-                ),
-                _HelpSection(
-                  icon: Icons.keyboard_rounded,
-                  title: 'Keyboard shortcuts',
-                  text:
-                      'Ctrl+F focuses search. Ctrl+O opens Locations. Ctrl+R starts a full reindex. Arrow keys move through results and Enter opens the selected result.',
                 ),
                 _HelpSection(
                   icon: Icons.warning_amber_rounded,

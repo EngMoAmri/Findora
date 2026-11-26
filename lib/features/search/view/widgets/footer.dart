@@ -14,7 +14,7 @@ class FindoraFooter extends StatelessWidget {
     final indexState = state.indexState;
     final searchState = state.searchState;
     final running = indexState.status == IndexStatus.running;
-    final pageCount = (state.orderedResults.length + 99) ~/ 100;
+    final pageCount = (state.searchState.totalCount + 99) ~/ 100;
     final displayedPage = pageCount == 0 ? 0 : state.currentPageIndex + 1;
 
     final processing =

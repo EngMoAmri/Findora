@@ -1,7 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:window_manager/window_manager.dart';
+import 'package:window_manager/legacy.dart';
 
 import 'package:findora/core/theme/findora_theme.dart';
+
+Future<void> _toggleWindowMaximize() async {
+  try {
+    if (await windowManager.isMaximized()) {
+      await windowManager.unmaximize();
+    } else {
+      await windowManager.maximize();
+    }
+  } on Object catch (error, stackTrace) {
+    debugPrint('Unable to toggle window maximize: $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
+}
 
 enum FindoraHeaderSection { file, tools, help }
 
@@ -235,13 +248,7 @@ class FindoraHeader extends StatelessWidget {
                         ),
                         IconButton(
                           tooltip: 'Maximize',
-                          onPressed: () async {
-                            if (await windowManager.isMaximized()) {
-                              await windowManager.unmaximize();
-                            } else {
-                              await windowManager.maximize();
-                            }
-                          },
+                          onPressed: _toggleWindowMaximize,
                           icon: const Icon(Icons.square_outlined, size: 23),
                         ),
                         IconButton(

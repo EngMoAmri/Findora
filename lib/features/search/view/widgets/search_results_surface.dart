@@ -4,7 +4,6 @@ import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/core/formatting/result_value_formatter.dart';
 import 'package:findora/features/search/view/widgets/results_view.dart';
 import 'package:findora/core/theme/findora_theme.dart';
-import 'package:findora/features/search/view/widgets/empty_results_table.dart';
 
 class SearchResultsSurface extends StatelessWidget {
   const SearchResultsSurface({
@@ -14,6 +13,8 @@ class SearchResultsSurface extends StatelessWidget {
     required this.resultsFocusNode,
     required this.onSelectResult,
     required this.onInvokeFileAction,
+    required this.onSort,
+    required this.onPageChanged,
     super.key,
   });
 
@@ -24,6 +25,8 @@ class SearchResultsSurface extends StatelessWidget {
   final ValueChanged<String> onSelectResult;
   final Future<void> Function(FileAction action, SearchResult result)
   onInvokeFileAction;
+  final void Function(ResultSortField field, bool descending) onSort;
+  final Future<void> Function(int pageIndex) onPageChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -34,16 +37,16 @@ class SearchResultsSurface extends StatelessWidget {
         border: Border.all(color: FindoraColors.line, width: 1.2),
       ),
       clipBehavior: Clip.antiAlias,
-      child: state.orderedResults.isEmpty
-          ? const EmptyResultsTable()
-          : ResultsView(
-              page: page,
-              formatter: formatter,
-              selectedResultId: state.selectedResultId,
-              focusNode: resultsFocusNode,
-              onSelectResult: onSelectResult,
-              onInvokeFileAction: onInvokeFileAction,
-            ),
+      child: ResultsView(
+        page: page,
+        formatter: formatter,
+        selectedResultId: state.selectedResultId,
+        focusNode: resultsFocusNode,
+        onSelectResult: onSelectResult,
+        onInvokeFileAction: onInvokeFileAction,
+        onSort: onSort,
+        onPageChanged: onPageChanged,
+      ),
     );
   }
 }

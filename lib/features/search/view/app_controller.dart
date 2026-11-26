@@ -48,6 +48,7 @@ final class AppController extends Notifier<FindoraState> {
   Future<void> _persistenceQueue = Future<void>.value();
   late final IndexCacheRepository _cacheRepository;
   bool _isDisposed = false;
+  FileSearchQuery? _activeSqlQuery;
 
   @override
   FindoraState build() {
@@ -364,6 +365,7 @@ final class AppController extends Notifier<FindoraState> {
       state.preferences.copyWith(naturalLanguageSearchEnabled: enabled),
     );
     if (enabled) {
+      _activeSqlQuery = null;
       _searchDebounce?.cancel();
       state = state.copyWith(
         orderedResults: const <SearchResult>[],
@@ -555,6 +557,7 @@ final class AppController extends Notifier<FindoraState> {
   /// Updates the AI-mode draft without sending it to the parser or worker.
   void setQueryDraft(String query) {
     if (_isDisposed || query == state.query) return;
+    _activeSqlQuery = null;
     _searchDebounce?.cancel();
     final requestId = ++_latestSearchRequestId;
     final validation = validateSearchQuery(query);
@@ -593,6 +596,8 @@ final class AppController extends Notifier<FindoraState> {
   /// the required quiet interval. Invalid queries never reach the worker.
   void setQuery(String query) {
     if (_isDisposed || query == state.query) return;
+
+    _activeSqlQuery = null;
 
     _searchDebounce?.cancel();
     final requestId = ++_latestSearchRequestId;
@@ -639,12 +644,11 @@ final class AppController extends Notifier<FindoraState> {
     });
   }
 
-  /// Returns the complete, ordered result slice displayed for the selected
-  /// page. An empty result set has zero pages and no rows.
+  /// Returns the complete result slice for the selected page.
   ResultsPageViewModel get selectedPage {
-    final results = state.orderedResults;
+    final totalCount = state.searchState.totalCount;
     final pageCount =
-        (results.length + SearchEvaluator.resultsPerPage - 1) ~/
+        (totalCount + SearchEvaluator.resultsPerPage - 1) ~/
         SearchEvaluator.resultsPerPage;
     if (pageCount == 0) {
       return ResultsPageViewModel(
@@ -654,45 +658,82 @@ final class AppController extends Notifier<FindoraState> {
         results: const <SearchResult>[],
       );
     }
+
     final pageIndex = state.currentPageIndex.clamp(0, pageCount - 1).toInt();
+    if (_activeSqlQuery != null) {
+      return ResultsPageViewModel(
+        pageIndex: pageIndex,
+        pageCount: pageCount,
+        totalCount: totalCount,
+        results: state.orderedResults,
+      );
+    }
+
     final start = pageIndex * SearchEvaluator.resultsPerPage;
     final end = (start + SearchEvaluator.resultsPerPage)
-        .clamp(start, results.length)
+        .clamp(start, state.orderedResults.length)
         .toInt();
     return ResultsPageViewModel(
       pageIndex: pageIndex,
       pageCount: pageCount,
-      totalCount: results.length,
-      results: results.sublist(start, end),
+      totalCount: totalCount,
+      results: state.orderedResults.sublist(start, end),
     );
   }
 
-  /// Returns the first result slice for the non-paginated desktop view.
-  /// The table always starts at the beginning and lets the user scroll through
-  /// at most the first 100 matches.
-  ResultsPageViewModel get firstResultsPage {
-    final results = state.orderedResults;
-    final pageCount =
-        (results.length + SearchEvaluator.resultsPerPage - 1) ~/
-        SearchEvaluator.resultsPerPage;
-    final end = results.length.clamp(0, SearchEvaluator.resultsPerPage).toInt();
-    return ResultsPageViewModel(
-      pageIndex: 0,
-      pageCount: pageCount,
-      totalCount: results.length,
-      results: results.sublist(0, end),
-    );
-  }
-
-  /// Selects an existing page and clears a selection that is not on it.
-  void selectPage(int pageIndex) {
-    final page = selectedPage;
-    if (page.pageCount == 0 ||
+  /// Selects an existing page. Structured searches fetch only the requested
+  /// page from SQLite; worker searches slice the complete in-memory result set.
+  Future<void> selectPage(int pageIndex) async {
+    final currentPage = selectedPage;
+    if (currentPage.pageCount == 0 ||
         pageIndex < 0 ||
-        pageIndex >= page.pageCount ||
+        pageIndex >= currentPage.pageCount ||
         pageIndex == state.currentPageIndex) {
       return;
     }
+
+    final sqlQuery = _activeSqlQuery;
+    if (sqlQuery == null || sqlQuery.limitSpecified) {
+      _setSelectedPage(pageIndex);
+      return;
+    }
+
+    try {
+      await _persistenceQueue;
+      final nextPage = await _cacheRepository.searchFiles(
+        query: sqlQuery.copyWith(
+          limit: SearchEvaluator.resultsPerPage,
+          offset: pageIndex * SearchEvaluator.resultsPerPage,
+          limitSpecified: false,
+        ),
+        selectedRootPaths: state.selectedRootPaths,
+      );
+      if (_isDisposed || !identical(_activeSqlQuery, sqlQuery)) return;
+      state = state.copyWith(
+        orderedResults: nextPage.records.map(_sqlSearchResult).toList(),
+        currentPageIndex: pageIndex,
+        selectedResultId: null,
+        searchState: SearchState(
+          requestId: state.searchState.requestId,
+          status: SearchStatus.completed,
+          totalCount: state.searchState.totalCount,
+        ),
+      );
+    } on Object catch (error) {
+      if (!_isDisposed) {
+        state = state.copyWith(
+          searchState: SearchState(
+            requestId: state.searchState.requestId,
+            status: SearchStatus.warning,
+            totalCount: state.searchState.totalCount,
+            warning: 'Unable to load results page: $error',
+          ),
+        );
+      }
+    }
+  }
+
+  void _setSelectedPage(int pageIndex) {
     final firstResultIndex = pageIndex * SearchEvaluator.resultsPerPage;
     final lastResultIndex = (firstResultIndex + SearchEvaluator.resultsPerPage)
         .clamp(firstResultIndex, state.orderedResults.length)
@@ -719,8 +760,47 @@ final class AppController extends Notifier<FindoraState> {
     state = state.copyWith(selectedResultId: resultId);
   }
 
+  void sortResults(ResultSortField field, bool descending) {
+    if (state.orderedResults.length < 2) return;
+    final sorted = List<SearchResult>.from(state.orderedResults)
+      ..sort((left, right) {
+        final comparison = _compareRecordsForSort(
+          left.record,
+          right.record,
+          field,
+        );
+        if (comparison != 0) return descending ? -comparison : comparison;
+        return left.record.absolutePath.compareTo(right.record.absolutePath);
+      });
+    state = state.copyWith(
+      orderedResults: sorted,
+      currentPageIndex: 0,
+      selectedResultId: null,
+    );
+  }
+
+  int _compareRecordsForSort(
+    FileRecord left,
+    FileRecord right,
+    ResultSortField field,
+  ) {
+    int compareStrings(String a, String b) =>
+        caseFold(a).compareTo(caseFold(b));
+    return switch (field) {
+      ResultSortField.filename => compareStrings(left.name, right.name),
+      ResultSortField.type => compareStrings(left.fileType, right.fileType),
+      ResultSortField.directory => compareStrings(
+        left.directoryPath,
+        right.directoryPath,
+      ),
+      ResultSortField.size => left.sizeBytes.compareTo(right.sizeBytes),
+      ResultSortField.modified => left.modifiedAtEpochMs.compareTo(
+        right.modifiedAtEpochMs,
+      ),
+    };
+  }
+
   /// Dispatches a native action for a current search result. Failures are
-  /// rendered non-destructively through [lastActionResult].
   Future<void> invokeFileAction(FileAction action, SearchResult result) async {
     SearchResult? currentResult;
     for (final candidate in state.orderedResults) {
@@ -838,6 +918,7 @@ final class AppController extends Notifier<FindoraState> {
       }
     }
     if (structuredQuery != null) {
+      _activeSqlQuery = structuredQuery;
       await _dispatchSqlSearch(requestId, structuredQuery);
       return;
     }
@@ -875,6 +956,10 @@ final class AppController extends Notifier<FindoraState> {
       final results = evaluation.records
           .map(_sqlSearchResult)
           .toList(growable: false);
+      final totalCount =
+          query.limitSpecified && evaluation.totalCount > query.limit
+          ? query.limit
+          : evaluation.totalCount;
       state = state.copyWith(
         orderedResults: results,
         currentPageIndex: 0,
@@ -882,7 +967,7 @@ final class AppController extends Notifier<FindoraState> {
         searchState: SearchState(
           requestId: requestId,
           status: SearchStatus.completed,
-          totalCount: evaluation.totalCount,
+          totalCount: totalCount,
         ),
       );
     } on Object catch (error) {

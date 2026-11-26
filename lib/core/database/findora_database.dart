@@ -28,6 +28,7 @@ class FileRecords extends Table {
   TextColumn get directoryPath => text()();
   IntColumn get sizeBytes => integer()();
   IntColumn get modifiedAtEpochMs => integer()();
+  BoolColumn get isDirectory => boolean().withDefault(const Constant(false))();
   IntColumn get lastSeenRunId => integer()();
 
   @override
@@ -57,12 +58,17 @@ class FindoraDatabase extends _$FindoraDatabase {
   FindoraDatabase(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (Migrator migrator) async {
       await migrator.createAll();
+    },
+    onUpgrade: (Migrator migrator, int from, int to) async {
+      if (from < 2) {
+        await migrator.addColumn(fileRecords, fileRecords.isDirectory);
+      }
     },
   );
 }

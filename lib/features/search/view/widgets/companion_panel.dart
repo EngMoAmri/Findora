@@ -4,165 +4,181 @@ import 'package:findora/core/theme/findora_theme.dart';
 
 class CompanionPanel extends StatelessWidget {
   const CompanionPanel({
-    required this.selectedCategory,
-    required this.onSelectCategory,
+    required this.naturalLanguageEnabled,
+    required this.onNaturalLanguageChanged,
     super.key,
   });
 
-  final String selectedCategory;
-  final ValueChanged<String> onSelectCategory;
+  final bool naturalLanguageEnabled;
+  final ValueChanged<bool> onNaturalLanguageChanged;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 228,
+      width: double.infinity,
       decoration: BoxDecoration(
-        color: FindoraColors.cream,
-        borderRadius: BorderRadius.circular(9),
+        color: FindoraColors.deepPurple,
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: FindoraColors.line, width: 1.2),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 10),
-            child: SingleChildScrollView(
-              primary: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      const Icon(
-                        Icons.star,
-                        color: FindoraColors.orange,
-                        size: 21,
-                      ),
-                      const SizedBox(width: 9),
-                      const Expanded(
-                        child: Text(
-                          'Search Companion',
-                          style: TextStyle(
-                            color: FindoraColors.deepPurple,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Close companion',
-                        onPressed: () {},
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 26,
-                          height: 26,
-                        ),
-                        color: FindoraColors.deepPurple,
-                        icon: const Icon(Icons.close, size: 22),
-                      ),
-                    ],
-                  ),
-                  const Divider(color: Color(0xFFD6B6A9), height: 11),
-                  Center(
-                    child: Image.asset(
-                      'assets/images/companion.png',
-                      width: 116,
-                      height: 116,
-                      fit: BoxFit.contain,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  const Text(
-                    'What do you want to\nfind in the dark?',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: FindoraColors.deepPurple,
-                      fontSize: 13,
-                      height: 1.15,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  _CategoryButton(
-                    icon: Icons.image_rounded,
-                    label: 'Pictures & media',
-                    selected: selectedCategory == 'Pictures & media',
-                    onTap: () => onSelectCategory('Pictures & media'),
-                  ),
-                  _CategoryButton(
-                    icon: Icons.description_rounded,
-                    label: 'Documents',
-                    selected: selectedCategory == 'Documents',
-                    onTap: () => onSelectCategory('Documents'),
-                  ),
-                  _CategoryButton(
-                    icon: Icons.folder_rounded,
-                    label: 'All files',
-                    selected: selectedCategory == 'All files',
-                    onTap: () => onSelectCategory('All files'),
-                  ),
-                  _CategoryButton(
-                    icon: Icons.sentiment_very_dissatisfied_rounded,
-                    label: 'Lost souls',
-                    selected: selectedCategory == 'Lost souls',
-                    onTap: () => onSelectCategory('Lost souls'),
-                  ),
-                ],
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const SizedBox(height: 8),
+              _SpeechBubble(
+                naturalLanguageEnabled: naturalLanguageEnabled,
+                onNaturalLanguageChanged: onNaturalLanguageChanged,
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CategoryButton extends StatelessWidget {
-  const _CategoryButton({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: Material(
-        color: selected ? FindoraColors.orange : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-            child: Row(
-              children: <Widget>[
-                Icon(icon, color: FindoraColors.deepPurple, size: 27),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: FindoraColors.deepPurple,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+                child: Image.asset(
+                  'assets/images/companion.webp',
+                  width: double.infinity,
+                  fit: BoxFit.contain,
+                  alignment: Alignment.bottomCenter,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+class _SpeechBubble extends StatelessWidget {
+  const _SpeechBubble({
+    required this.naturalLanguageEnabled,
+    required this.onNaturalLanguageChanged,
+  });
+
+  final bool naturalLanguageEnabled;
+  final ValueChanged<bool> onNaturalLanguageChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: const _SpeechBubblePainter(),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 28, 18, 28),
+        child: Column(
+          children: <Widget>[
+            const Text(
+              'What do you want to\nfind in the dark?',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: FindoraColors.deepPurple,
+                fontSize: 18,
+                height: 1.1,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilterChip(
+                key: const Key('natural-language-search-toggle'),
+                selected: naturalLanguageEnabled,
+                onSelected: onNaturalLanguageChanged,
+                showCheckmark: false,
+                backgroundColor: FindoraColors.deepPurple,
+                selectedColor: FindoraColors.orange,
+                side: BorderSide.none,
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
+                avatar: Icon(
+                  Icons.auto_awesome_rounded,
+                  color: naturalLanguageEnabled
+                      ? FindoraColors.deepPurple
+                      : FindoraColors.orange,
+                  size: 23,
+                ),
+                label: Text(
+                  'Natural language',
+                  style: TextStyle(
+                    color: naturalLanguageEnabled
+                        ? FindoraColors.deepPurple
+                        : FindoraColors.cream,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SpeechBubblePainter extends CustomPainter {
+  const _SpeechBubblePainter();
+
+  static const Color bubbleColor = Color(0xFFF3EBFC);
+  static const Color borderColor = Color(0xFF8847B8);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const radius = 28.0;
+    const tailHeight = 20.0;
+    final bodyBottom = size.height - tailHeight;
+    final tailLeft = size.width * .18;
+    final tailRight = size.width * .36;
+    final tailTip = size.width * .35;
+
+    final path = Path()
+      ..moveTo(radius, 2)
+      ..lineTo(size.width - radius, 2)
+      ..quadraticBezierTo(size.width - 2, 2, size.width - 2, radius)
+      ..lineTo(size.width - 2, bodyBottom - radius)
+      ..quadraticBezierTo(
+        size.width - 2,
+        bodyBottom,
+        size.width - radius,
+        bodyBottom,
+      )
+      ..lineTo(tailRight, bodyBottom)
+      ..quadraticBezierTo(
+        tailRight - 2,
+        bodyBottom + 8,
+        tailTip,
+        size.height - 2,
+      )
+      ..quadraticBezierTo(
+        tailTip - 3,
+        size.height,
+        tailTip - 7,
+        size.height - 2,
+      )
+      ..quadraticBezierTo(tailLeft + 8, bodyBottom + 8, tailLeft, bodyBottom)
+      ..lineTo(radius, bodyBottom)
+      ..quadraticBezierTo(2, bodyBottom, 2, bodyBottom - radius)
+      ..lineTo(2, radius)
+      ..quadraticBezierTo(2, 2, radius, 2)
+      ..close();
+
+    canvas.drawShadow(path, const Color(0x55000000), 8, true);
+    canvas.drawPath(path, Paint()..color = bubbleColor);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = borderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.5
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpeechBubblePainter oldDelegate) => false;
 }

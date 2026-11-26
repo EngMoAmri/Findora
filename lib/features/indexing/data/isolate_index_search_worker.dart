@@ -587,6 +587,17 @@ final class _WorkerRuntime {
 
     try {
       final pendingDirectories = <String>[rootPath];
+      try {
+        final metadata = await Directory(rootPath).stat();
+        metadataReads++;
+        recordsByAbsolutePath[rootPath] = _directoryRecord(
+          absolutePath: rootPath,
+          recordRootPath: recordRootPath ?? rootPath,
+          metadata: metadata,
+        );
+      } on FileSystemException catch (error) {
+        recordFailure(error, rootPath);
+      }
       while (pendingDirectories.isNotEmpty) {
         if (!isCurrent()) break;
         final directoryPath = pendingDirectories.removeLast();
@@ -618,7 +629,18 @@ final class _WorkerRuntime {
                 if (settings.excludedDirectoryNames.contains(directoryName)) {
                   continue;
                 }
-                pendingDirectories.add(entityPath);
+                try {
+                  final metadata = await Directory(entityPath).stat();
+                  metadataReads++;
+                  recordsByAbsolutePath[entityPath] = _directoryRecord(
+                    absolutePath: entityPath,
+                    recordRootPath: recordRootPath ?? rootPath,
+                    metadata: metadata,
+                  );
+                  pendingDirectories.add(entityPath);
+                } on FileSystemException catch (error) {
+                  recordFailure(error, entityPath);
+                }
                 continue;
               }
               if (type != FileSystemEntityType.file) continue;
@@ -716,6 +738,26 @@ final class _WorkerRuntime {
     return RootIndexPartition(
       rootPath: rootPath,
       recordsByAbsolutePath: reconciledRecords,
+    );
+  }
+
+  FileRecord _directoryRecord({
+    required String absolutePath,
+    required String recordRootPath,
+    required FileStat metadata,
+  }) {
+    final name = p.basename(absolutePath);
+    return FileRecord(
+      id: absolutePath,
+      rootPath: recordRootPath,
+      absolutePath: absolutePath,
+      name: name.isEmpty ? absolutePath : name,
+      extension: '',
+      fileType: 'Directory',
+      directoryPath: p.dirname(absolutePath),
+      sizeBytes: metadata.size,
+      modifiedAtEpochMs: metadata.modified.millisecondsSinceEpoch,
+      isDirectory: true,
     );
   }
 

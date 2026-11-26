@@ -13,6 +13,7 @@ abstract final class FindoraColors {
   static const orangeSoft = Color(0xFFFFB83E);
   static const cream = Color(0xFFFFE9DE);
   static const green = Color(0xFF78DD6D);
+  static const companionPanel = Color(0xFFE6DDF2);
 }
 
 ThemeData buildFindoraTheme() {

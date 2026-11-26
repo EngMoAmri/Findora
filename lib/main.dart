@@ -4,7 +4,7 @@ import 'dart:ui' show Color, PlatformDispatcher;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:window_manager/window_manager.dart';
+import 'package:window_manager/legacy.dart';
 
 import 'app.dart';
 import 'package:findora/core/database/database_connection.dart';
@@ -27,7 +27,7 @@ Future<void> main() async {
   await windowManager.ensureInitialized();
 
   const windowOptions = WindowOptions(
-    size: Size(760, 560),
+    size: Size(800, 600),
     minimumSize: Size(760, 560),
     center: true,
     backgroundColor: Color(0xFF150A29),
@@ -39,6 +39,7 @@ Future<void> main() async {
   unawaited(
     windowManager.waitUntilReadyToShow(windowOptions, () async {
       await windowManager.setAsFrameless();
+      await windowManager.setResizable(true);
       await windowManager.show();
       await windowManager.focus();
     }),

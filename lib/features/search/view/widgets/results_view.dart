@@ -1,19 +1,18 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-
-import 'package:findora/core/theme/findora_theme.dart';
-import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/core/formatting/result_value_formatter.dart';
+import 'package:findora/core/models/domain_models.dart';
+import 'package:findora/core/theme/findora_theme.dart';
+import 'package:findora/features/search/view/widgets/results_pager.dart';
+import 'package:file_icon/file_icon.dart';
+import 'package:pluto_grid/pluto_grid.dart';
 
-/// A fixed-header, virtualized table for the results assigned to one page.
+/// A desktop data grid for the current search results.
 ///
-/// The controller supplies a [ResultsPageViewModel] containing only the
-/// selected page. Keeping the complete ordered collection outside this widget
-/// prevents a page from accidentally rendering records assigned to another
-/// page. [ListView.builder] creates the visible row widgets and keeps only a
-/// small, bounded scroll buffer.
+/// PlutoGrid owns column resizing, sorting, keyboard navigation, and row
+/// virtualization. Findora keeps ownership of the result actions and search
+/// pagination, so the grid remains a view over the current page of results.
 class ResultsView extends StatefulWidget {
   const ResultsView({
     required this.page,
@@ -22,11 +21,11 @@ class ResultsView extends StatefulWidget {
     required this.focusNode,
     required this.onSelectResult,
     required this.onInvokeFileAction,
+    required this.onSort,
+    required this.onPageChanged,
     super.key,
   });
 
-  /// Enough space for roughly five result rows beyond the visible viewport.
-  static const double cacheExtent = 240;
   static const double rowExtent = 48;
 
   final ResultsPageViewModel page;
@@ -36,50 +35,254 @@ class ResultsView extends StatefulWidget {
   final ValueChanged<String> onSelectResult;
   final Future<void> Function(FileAction action, SearchResult result)
   onInvokeFileAction;
+  final void Function(ResultSortField field, bool descending) onSort;
+  final Future<void> Function(int pageIndex) onPageChanged;
 
   @override
   State<ResultsView> createState() => _ResultsViewState();
 }
 
 class _ResultsViewState extends State<ResultsView> {
-  late final ScrollController _scrollController;
+  late final List<PlutoColumn> _columns;
+  PlutoGridStateManager? _stateManager;
+  String? _selectedResultId;
+  bool _isChangingPage = false;
 
   @override
   void initState() {
     super.initState();
-    _scrollController = ScrollController();
+    _selectedResultId = widget.selectedResultId;
+    _columns = _buildColumns();
+  }
+
+  @override
+  void didUpdateWidget(covariant ResultsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final selectionChanged =
+        oldWidget.selectedResultId != widget.selectedResultId;
+    final rowsChanged = !_sameResultOrder(oldWidget.page, widget.page);
+    _selectedResultId = widget.selectedResultId;
+
+    final stateManager = _stateManager;
+    if (stateManager == null) return;
+    if (rowsChanged) {
+      stateManager.removeAllRows(notify: false);
+      stateManager.appendRows(_buildRows());
+    } else if (selectionChanged) {
+      stateManager.notifyListeners();
+    }
   }
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _stateManager = null;
     super.dispose();
   }
 
-  void _selectRelativeResult(int direction) {
-    final results = widget.page.results;
-    if (results.isEmpty) return;
+  bool _sameResultOrder(ResultsPageViewModel left, ResultsPageViewModel right) {
+    if (left.results.length != right.results.length) return false;
+    for (var index = 0; index < left.results.length; index++) {
+      if (left.results[index].record.id != right.results[index].record.id) {
+        return false;
+      }
+    }
+    return true;
+  }
 
-    final currentIndex = results.indexWhere(
-      (result) => result.record.id == widget.selectedResultId,
+  List<PlutoColumn> _buildColumns() {
+    return <PlutoColumn>[
+      PlutoColumn(
+        title: 'Filename',
+        field: 'filename',
+        type: PlutoColumnType.text(),
+        width: 220,
+        minWidth: 120,
+        suppressedAutoSize: true,
+        readOnly: true,
+        enableEditingMode: false,
+        enableColumnDrag: false,
+        enableSorting: true,
+        enableContextMenu: false,
+        enableDropToResize: true,
+        backgroundColor: const Color(0xFF321551),
+        renderer: _renderFilenameCell,
+      ),
+      PlutoColumn(
+        title: 'Type',
+        field: 'type',
+        type: PlutoColumnType.text(),
+        width: 140,
+        minWidth: 80,
+        suppressedAutoSize: true,
+        readOnly: true,
+        enableEditingMode: false,
+        enableColumnDrag: false,
+        enableSorting: true,
+        enableContextMenu: false,
+        enableDropToResize: true,
+        backgroundColor: const Color(0xFF321551),
+        renderer: (context) => _renderCell(context, context.cell.value),
+      ),
+      PlutoColumn(
+        title: 'Directory',
+        field: 'directory',
+        type: PlutoColumnType.text(),
+        width: 320,
+        minWidth: 160,
+        readOnly: true,
+        enableEditingMode: false,
+        enableColumnDrag: false,
+        enableSorting: true,
+        enableContextMenu: false,
+        enableDropToResize: true,
+        backgroundColor: const Color(0xFF321551),
+        renderer: (context) => _renderCell(context, context.cell.value),
+      ),
+      PlutoColumn(
+        title: 'Size',
+        field: 'size',
+        type: PlutoColumnType.number(),
+        width: 130,
+        minWidth: 90,
+        suppressedAutoSize: true,
+        readOnly: true,
+        enableEditingMode: false,
+        enableColumnDrag: false,
+        enableSorting: true,
+        enableContextMenu: false,
+        enableDropToResize: true,
+        backgroundColor: const Color(0xFF321551),
+        renderer: (context) => _renderCell(
+          context,
+          widget.formatter.formatSizeBytes(context.cell.value as int),
+        ),
+      ),
+      PlutoColumn(
+        title: 'Modified',
+        field: 'modified',
+        type: PlutoColumnType.number(),
+        width: 190,
+        minWidth: 130,
+        suppressedAutoSize: true,
+        readOnly: true,
+        enableEditingMode: false,
+        enableColumnDrag: false,
+        enableSorting: true,
+        enableContextMenu: false,
+        enableDropToResize: true,
+        backgroundColor: const Color(0xFF321551),
+        renderer: (context) => _renderCell(
+          context,
+          widget.formatter.formatModifiedAt(context.cell.value as int),
+        ),
+      ),
+    ];
+  }
+
+  Widget _renderFilenameCell(PlutoColumnRendererContext context) {
+    final filename = context.cell.value?.toString() ?? '';
+    final isDirectory = _resultForRow(context.row)?.record.isDirectory == true;
+    final textColor = _textColorForRow(context.row);
+    return Row(
+      children: <Widget>[
+        isDirectory
+            ? Icon(
+                Icons.folder_rounded,
+                size: 18,
+                color: FindoraColors.orangeSoft,
+              )
+            : FileIcon(filename, size: 18),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            filename,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: textColor, fontSize: 12),
+          ),
+        ),
+      ],
     );
-    final selectedIndex = currentIndex < 0
-        ? (direction > 0 ? 0 : results.length - 1)
-        : (currentIndex + direction).clamp(0, results.length - 1).toInt();
-    final selectedResult = results[selectedIndex];
-    if (selectedResult.record.id != widget.selectedResultId) {
-      widget.onSelectResult(selectedResult.record.id);
+  }
+
+  Widget _renderCell(PlutoColumnRendererContext context, Object? value) {
+    return Text(
+      value?.toString() ?? '',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: _textColorForRow(context.row), fontSize: 12),
+    );
+  }
+
+  Color _textColorForRow(PlutoRow row) {
+    return _resultIdForRow(row) == _selectedResultId
+        ? FindoraColors.plum
+        : FindoraColors.cream;
+  }
+
+  List<PlutoRow> _buildRows() {
+    return widget.page.results
+        .map(
+          (result) => PlutoRow(
+            key: ValueKey<String>(result.record.id),
+            cells: <String, PlutoCell>{
+              'filename': PlutoCell(value: result.record.name),
+              'type': PlutoCell(value: result.record.fileType),
+              'directory': PlutoCell(value: result.record.directoryPath),
+              'size': PlutoCell(value: result.record.sizeBytes),
+              'modified': PlutoCell(value: result.record.modifiedAtEpochMs),
+            },
+          ),
+        )
+        .toList();
+  }
+
+  String? _resultIdForRow(PlutoRow row) {
+    final key = row.key;
+    return key is ValueKey<String> ? key.value : null;
+  }
+
+  SearchResult? _resultForRow(PlutoRow row) {
+    final id = _resultIdForRow(row);
+    if (id == null) return null;
+    for (final result in widget.page.results) {
+      if (result.record.id == id) return result;
+    }
+    return null;
+  }
+
+  void _handleSelected(PlutoGridOnSelectedEvent event) {
+    final row = event.row;
+    if (row == null) return;
+    final result = _resultForRow(row);
+    if (result != null) widget.onSelectResult(result.record.id);
+  }
+
+  void _handleSorted(PlutoGridOnSortedEvent event) {
+    final field = switch (event.column.field) {
+      'filename' => ResultSortField.filename,
+      'type' => ResultSortField.type,
+      'directory' => ResultSortField.directory,
+      'size' => ResultSortField.size,
+      'modified' => ResultSortField.modified,
+      _ => null,
+    };
+    if (field == null) return;
+    widget.onSort(field, event.column.sort == PlutoColumnSort.descending);
+  }
+
+  void _handleDoubleTap(PlutoGridOnRowDoubleTapEvent event) {
+    final result = _resultForRow(event.row);
+    if (result != null) {
+      widget.onSelectResult(result.record.id);
+      unawaited(widget.onInvokeFileAction(FileAction.open, result));
     }
   }
 
-  void _openSelectedResult() {
-    final selectedResultId = widget.selectedResultId;
-    if (selectedResultId == null) return;
-    for (final result in widget.page.results) {
-      if (result.record.id == selectedResultId) {
-        unawaited(widget.onInvokeFileAction(FileAction.open, result));
-        return;
-      }
+  void _handleSecondaryTap(PlutoGridOnRowSecondaryTapEvent event) {
+    final result = _resultForRow(event.row);
+    if (result != null) {
+      unawaited(_showContextMenu(context, result, event.offset));
     }
   }
 
@@ -122,223 +325,94 @@ class _ResultsViewState extends State<ResultsView> {
     }
   }
 
+  Future<void> _changePage(int pageIndex) async {
+    if (_isChangingPage ||
+        pageIndex < 0 ||
+        pageIndex >= widget.page.pageCount ||
+        pageIndex == widget.page.pageIndex) {
+      return;
+    }
+    setState(() => _isChangingPage = true);
+    try {
+      await widget.onPageChanged(pageIndex);
+    } finally {
+      if (mounted) setState(() => _isChangingPage = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return FocusableActionDetector(
+    return Focus(
       key: const Key('results-focus-region'),
       focusNode: widget.focusNode,
-      descendantsAreFocusable: false,
-      shortcuts: const <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.arrowDown):
-            _SelectNextResultIntent(),
-        SingleActivator(LogicalKeyboardKey.arrowUp):
-            _SelectPreviousResultIntent(),
-        SingleActivator(LogicalKeyboardKey.enter): _OpenSelectedResultIntent(),
-      },
-      actions: <Type, Action<Intent>>{
-        _SelectNextResultIntent: CallbackAction<_SelectNextResultIntent>(
-          onInvoke: (_) {
-            _selectRelativeResult(1);
-            return null;
-          },
-        ),
-        _SelectPreviousResultIntent:
-            CallbackAction<_SelectPreviousResultIntent>(
-              onInvoke: (_) {
-                _selectRelativeResult(-1);
-                return null;
-              },
-            ),
-        _OpenSelectedResultIntent: CallbackAction<_OpenSelectedResultIntent>(
-          onInvoke: (_) {
-            _openSelectedResult();
-            return null;
-          },
-        ),
-      },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          const _ResultTableHeader(),
-          const Divider(height: 1),
           Expanded(
-            child: ListView.builder(
-              key: const Key('results-list'),
-              controller: _scrollController,
-              cacheExtent: ResultsView.cacheExtent,
-              itemCount: widget.page.results.length,
-              itemExtent: ResultsView.rowExtent,
-              itemBuilder: (BuildContext context, int index) {
-                final result = widget.page.results[index];
-                return _ResultTableRow(
-                  key: ValueKey<String>('result-row-${result.record.id}'),
-                  result: result,
-                  formatter: widget.formatter,
-                  selected: result.record.id == widget.selectedResultId,
-                  onSelect: () {
-                    widget.onSelectResult(result.record.id);
-                    widget.focusNode.requestFocus();
-                  },
-                  onOpen: () {
-                    widget.onSelectResult(result.record.id);
-                    unawaited(
-                      widget.onInvokeFileAction(FileAction.open, result),
-                    );
-                  },
-                  onShowContextMenu: (Offset position) {
-                    unawaited(_showContextMenu(context, result, position));
-                  },
-                );
-              },
+            child: PlutoGrid(
+              key: const Key('results-grid'),
+              columns: _columns,
+              rows: _buildRows(),
+              mode: widget.page.results.isEmpty
+                  ? PlutoGridMode.normal
+                  : PlutoGridMode.selectWithOneTap,
+              onLoaded: (event) => _stateManager = event.stateManager,
+              onSelected: _handleSelected,
+              onSorted: _handleSorted,
+              onRowDoubleTap: _handleDoubleTap,
+              onRowSecondaryTap: _handleSecondaryTap,
+              noRowsWidget: const Center(
+                child: Text(
+                  'No search results',
+                  key: Key('results-summary'),
+                  style: TextStyle(color: FindoraColors.muted),
+                ),
+              ),
+              rowColorCallback: (context) =>
+                  _resultIdForRow(context.row) == _selectedResultId
+                  ? FindoraColors.orange
+                  : const Color(0x993A1C60),
+              configuration: const PlutoGridConfiguration(
+                columnSize: PlutoGridColumnSizeConfig(
+                  autoSizeMode: PlutoAutoSizeMode.equal,
+                ),
+                style: PlutoGridStyleConfig(
+                  enableGridBorderShadow: false,
+                  gridBackgroundColor: Color(0x00271345),
+                  rowColor: Color(0x993A1C60),
+                  activatedColor: FindoraColors.orange,
+                  cellColorInReadOnlyState: Color(0x00271345),
+                  gridBorderColor: FindoraColors.line,
+                  borderColor: FindoraColors.line,
+                  activatedBorderColor: FindoraColors.orange,
+                  columnTextStyle: TextStyle(
+                    color: FindoraColors.cream,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  cellTextStyle: TextStyle(
+                    color: FindoraColors.cream,
+                    fontSize: 12,
+                  ),
+                  columnHeight: ResultsView.rowExtent,
+                  rowHeight: ResultsView.rowExtent,
+                  defaultColumnTitlePadding: EdgeInsets.symmetric(
+                    horizontal: 8,
+                  ),
+                  defaultCellPadding: EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
             ),
           ),
+          if (widget.page.pageCount > 1)
+            ResultsPager(
+              pageIndex: widget.page.pageIndex,
+              pageCount: widget.page.pageCount,
+              isChangingPage: _isChangingPage,
+              onPageChanged: _changePage,
+            ),
         ],
       ),
     );
   }
-}
-
-class _ResultTableHeader extends StatelessWidget {
-  const _ResultTableHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    final labelStyle = Theme.of(
-      context,
-    ).textTheme.labelLarge?.copyWith(color: FindoraColors.cream, fontSize: 14);
-    return Container(
-      color: const Color(0xFF321551),
-      height: ResultsView.rowExtent,
-      alignment: Alignment.centerLeft,
-      child: _ResultTableCells(
-        filename: Text('Filename', style: labelStyle),
-        type: Text('Type', style: labelStyle),
-        directory: Text('Directory', style: labelStyle),
-        size: Text('Size', style: labelStyle),
-        modified: Text('Modified', style: labelStyle),
-      ),
-    );
-  }
-}
-
-class _ResultTableRow extends StatelessWidget {
-  const _ResultTableRow({
-    required this.result,
-    required this.formatter,
-    required this.selected,
-    required this.onSelect,
-    required this.onOpen,
-    required this.onShowContextMenu,
-    super.key,
-  });
-
-  final SearchResult result;
-  final ResultValueFormatter formatter;
-  final bool selected;
-  final VoidCallback onSelect;
-  final VoidCallback onOpen;
-  final ValueChanged<Offset> onShowContextMenu;
-
-  @override
-  Widget build(BuildContext context) {
-    final record = result.record;
-    final selectedColor = FindoraColors.orange;
-    final textColor = selected ? FindoraColors.plum : FindoraColors.cream;
-    return Semantics(
-      label: '${record.name}, ${record.fileType}, ${record.directoryPath}',
-      selected: selected,
-      child: Material(
-        color: selected ? selectedColor : Colors.transparent,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onSelect,
-          onDoubleTap: onOpen,
-          onSecondaryTapDown: (details) =>
-              onShowContextMenu(details.globalPosition),
-          child: DefaultTextStyle.merge(
-            style: TextStyle(color: textColor, fontSize: 12),
-            child: _ResultTableCells(
-              filename: _ResultText(record.name),
-              type: _ResultText(record.fileType),
-              directory: _ResultText(record.directoryPath),
-              size: _ResultText(formatter.formatSizeBytes(record.sizeBytes)),
-              modified: _ResultText(
-                formatter.formatModifiedAt(record.modifiedAtEpochMs),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ResultTableCells extends StatelessWidget {
-  const _ResultTableCells({
-    required this.filename,
-    required this.type,
-    required this.directory,
-    required this.size,
-    required this.modified,
-  });
-
-  final Widget filename;
-  final Widget type;
-  final Widget directory;
-  final Widget size;
-  final Widget modified;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        _ResultCell(flex: 3, child: filename),
-        _ResultCell(flex: 2, child: type),
-        _ResultCell(flex: 4, child: directory),
-        _ResultCell(flex: 2, child: size),
-        _ResultCell(flex: 3, child: modified),
-      ],
-    );
-  }
-}
-
-class _ResultCell extends StatelessWidget {
-  const _ResultCell({required this.flex, required this.child});
-
-  final int flex;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      flex: flex,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: child,
-      ),
-    );
-  }
-}
-
-class _ResultText extends StatelessWidget {
-  const _ResultText(this.value);
-
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(value, maxLines: 1, overflow: TextOverflow.ellipsis);
-  }
-}
-
-class _SelectNextResultIntent extends Intent {
-  const _SelectNextResultIntent();
-}
-
-class _SelectPreviousResultIntent extends Intent {
-  const _SelectPreviousResultIntent();
-}
-
-class _OpenSelectedResultIntent extends Intent {
-  const _OpenSelectedResultIntent();
 }

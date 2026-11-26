@@ -8,6 +8,7 @@ export 'index_settings.dart';
 export 'index_state.dart';
 export 'results_page_view_model.dart';
 export 'root_index_partition.dart';
+export 'result_sort_field.dart';
 export 'search_preferences.dart';
 export 'search_result.dart';
 export 'search_sort_key.dart';

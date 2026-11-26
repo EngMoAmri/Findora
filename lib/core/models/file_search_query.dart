@@ -15,6 +15,7 @@ final class FileSearchQuery {
     Iterable<FileSearchSort>? sort,
     this.limit = 100,
     this.offset = 0,
+    this.limitSpecified = false,
   }) : sort = List<FileSearchSort>.unmodifiable(
          sort ?? const <FileSearchSort>[],
        ) {
@@ -32,6 +33,17 @@ final class FileSearchQuery {
   final List<FileSearchSort> sort;
   final int limit;
   final int offset;
+  final bool limitSpecified;
+
+  FileSearchQuery copyWith({int? limit, int? offset, bool? limitSpecified}) =>
+      FileSearchQuery(
+        searchText: searchText,
+        query: query,
+        sort: sort,
+        limit: limit ?? this.limit,
+        offset: offset ?? this.offset,
+        limitSpecified: limitSpecified ?? this.limitSpecified,
+      );
 
   factory FileSearchQuery.fromDto(Map<Object?, Object?> dto) {
     final rawQuery = dto['query'];
@@ -51,6 +63,7 @@ final class FileSearchQuery {
           : const <FileSearchSort>[],
       limit: dto['limit'] is int ? dto['limit']! as int : 100,
       offset: 0,
+      limitSpecified: dto['limit'] is int,
     );
   }
 }

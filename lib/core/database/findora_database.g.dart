@@ -549,6 +549,21 @@ class $FileRecordsTable extends FileRecords
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _isDirectoryMeta = const VerificationMeta(
+    'isDirectory',
+  );
+  @override
+  late final GeneratedColumn<bool> isDirectory = GeneratedColumn<bool>(
+    'is_directory',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_directory" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _lastSeenRunIdMeta = const VerificationMeta(
     'lastSeenRunId',
   );
@@ -570,6 +585,7 @@ class $FileRecordsTable extends FileRecords
     directoryPath,
     sizeBytes,
     modifiedAtEpochMs,
+    isDirectory,
     lastSeenRunId,
   ];
   @override
@@ -657,6 +673,15 @@ class $FileRecordsTable extends FileRecords
     } else if (isInserting) {
       context.missing(_modifiedAtEpochMsMeta);
     }
+    if (data.containsKey('is_directory')) {
+      context.handle(
+        _isDirectoryMeta,
+        isDirectory.isAcceptableOrUnknown(
+          data['is_directory']!,
+          _isDirectoryMeta,
+        ),
+      );
+    }
     if (data.containsKey('last_seen_run_id')) {
       context.handle(
         _lastSeenRunIdMeta,
@@ -709,6 +734,10 @@ class $FileRecordsTable extends FileRecords
         DriftSqlType.int,
         data['${effectivePrefix}modified_at_epoch_ms'],
       )!,
+      isDirectory: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_directory'],
+      )!,
       lastSeenRunId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}last_seen_run_id'],
@@ -731,6 +760,7 @@ class FileRecord extends DataClass implements Insertable<FileRecord> {
   final String directoryPath;
   final int sizeBytes;
   final int modifiedAtEpochMs;
+  final bool isDirectory;
   final int lastSeenRunId;
   const FileRecord({
     required this.absolutePath,
@@ -741,6 +771,7 @@ class FileRecord extends DataClass implements Insertable<FileRecord> {
     required this.directoryPath,
     required this.sizeBytes,
     required this.modifiedAtEpochMs,
+    required this.isDirectory,
     required this.lastSeenRunId,
   });
   @override
@@ -754,6 +785,7 @@ class FileRecord extends DataClass implements Insertable<FileRecord> {
     map['directory_path'] = Variable<String>(directoryPath);
     map['size_bytes'] = Variable<int>(sizeBytes);
     map['modified_at_epoch_ms'] = Variable<int>(modifiedAtEpochMs);
+    map['is_directory'] = Variable<bool>(isDirectory);
     map['last_seen_run_id'] = Variable<int>(lastSeenRunId);
     return map;
   }
@@ -768,6 +800,7 @@ class FileRecord extends DataClass implements Insertable<FileRecord> {
       directoryPath: Value(directoryPath),
       sizeBytes: Value(sizeBytes),
       modifiedAtEpochMs: Value(modifiedAtEpochMs),
+      isDirectory: Value(isDirectory),
       lastSeenRunId: Value(lastSeenRunId),
     );
   }
@@ -786,6 +819,7 @@ class FileRecord extends DataClass implements Insertable<FileRecord> {
       directoryPath: serializer.fromJson<String>(json['directoryPath']),
       sizeBytes: serializer.fromJson<int>(json['sizeBytes']),
       modifiedAtEpochMs: serializer.fromJson<int>(json['modifiedAtEpochMs']),
+      isDirectory: serializer.fromJson<bool>(json['isDirectory']),
       lastSeenRunId: serializer.fromJson<int>(json['lastSeenRunId']),
     );
   }
@@ -801,6 +835,7 @@ class FileRecord extends DataClass implements Insertable<FileRecord> {
       'directoryPath': serializer.toJson<String>(directoryPath),
       'sizeBytes': serializer.toJson<int>(sizeBytes),
       'modifiedAtEpochMs': serializer.toJson<int>(modifiedAtEpochMs),
+      'isDirectory': serializer.toJson<bool>(isDirectory),
       'lastSeenRunId': serializer.toJson<int>(lastSeenRunId),
     };
   }
@@ -814,6 +849,7 @@ class FileRecord extends DataClass implements Insertable<FileRecord> {
     String? directoryPath,
     int? sizeBytes,
     int? modifiedAtEpochMs,
+    bool? isDirectory,
     int? lastSeenRunId,
   }) => FileRecord(
     absolutePath: absolutePath ?? this.absolutePath,
@@ -824,6 +860,7 @@ class FileRecord extends DataClass implements Insertable<FileRecord> {
     directoryPath: directoryPath ?? this.directoryPath,
     sizeBytes: sizeBytes ?? this.sizeBytes,
     modifiedAtEpochMs: modifiedAtEpochMs ?? this.modifiedAtEpochMs,
+    isDirectory: isDirectory ?? this.isDirectory,
     lastSeenRunId: lastSeenRunId ?? this.lastSeenRunId,
   );
   FileRecord copyWithCompanion(FileRecordsCompanion data) {
@@ -842,6 +879,9 @@ class FileRecord extends DataClass implements Insertable<FileRecord> {
       modifiedAtEpochMs: data.modifiedAtEpochMs.present
           ? data.modifiedAtEpochMs.value
           : this.modifiedAtEpochMs,
+      isDirectory: data.isDirectory.present
+          ? data.isDirectory.value
+          : this.isDirectory,
       lastSeenRunId: data.lastSeenRunId.present
           ? data.lastSeenRunId.value
           : this.lastSeenRunId,
@@ -859,6 +899,7 @@ class FileRecord extends DataClass implements Insertable<FileRecord> {
           ..write('directoryPath: $directoryPath, ')
           ..write('sizeBytes: $sizeBytes, ')
           ..write('modifiedAtEpochMs: $modifiedAtEpochMs, ')
+          ..write('isDirectory: $isDirectory, ')
           ..write('lastSeenRunId: $lastSeenRunId')
           ..write(')'))
         .toString();
@@ -874,6 +915,7 @@ class FileRecord extends DataClass implements Insertable<FileRecord> {
     directoryPath,
     sizeBytes,
     modifiedAtEpochMs,
+    isDirectory,
     lastSeenRunId,
   );
   @override
@@ -888,6 +930,7 @@ class FileRecord extends DataClass implements Insertable<FileRecord> {
           other.directoryPath == this.directoryPath &&
           other.sizeBytes == this.sizeBytes &&
           other.modifiedAtEpochMs == this.modifiedAtEpochMs &&
+          other.isDirectory == this.isDirectory &&
           other.lastSeenRunId == this.lastSeenRunId);
 }
 
@@ -900,6 +943,7 @@ class FileRecordsCompanion extends UpdateCompanion<FileRecord> {
   final Value<String> directoryPath;
   final Value<int> sizeBytes;
   final Value<int> modifiedAtEpochMs;
+  final Value<bool> isDirectory;
   final Value<int> lastSeenRunId;
   final Value<int> rowid;
   const FileRecordsCompanion({
@@ -911,6 +955,7 @@ class FileRecordsCompanion extends UpdateCompanion<FileRecord> {
     this.directoryPath = const Value.absent(),
     this.sizeBytes = const Value.absent(),
     this.modifiedAtEpochMs = const Value.absent(),
+    this.isDirectory = const Value.absent(),
     this.lastSeenRunId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -923,6 +968,7 @@ class FileRecordsCompanion extends UpdateCompanion<FileRecord> {
     required String directoryPath,
     required int sizeBytes,
     required int modifiedAtEpochMs,
+    this.isDirectory = const Value.absent(),
     required int lastSeenRunId,
     this.rowid = const Value.absent(),
   }) : absolutePath = Value(absolutePath),
@@ -943,6 +989,7 @@ class FileRecordsCompanion extends UpdateCompanion<FileRecord> {
     Expression<String>? directoryPath,
     Expression<int>? sizeBytes,
     Expression<int>? modifiedAtEpochMs,
+    Expression<bool>? isDirectory,
     Expression<int>? lastSeenRunId,
     Expression<int>? rowid,
   }) {
@@ -955,6 +1002,7 @@ class FileRecordsCompanion extends UpdateCompanion<FileRecord> {
       if (directoryPath != null) 'directory_path': directoryPath,
       if (sizeBytes != null) 'size_bytes': sizeBytes,
       if (modifiedAtEpochMs != null) 'modified_at_epoch_ms': modifiedAtEpochMs,
+      if (isDirectory != null) 'is_directory': isDirectory,
       if (lastSeenRunId != null) 'last_seen_run_id': lastSeenRunId,
       if (rowid != null) 'rowid': rowid,
     });
@@ -969,6 +1017,7 @@ class FileRecordsCompanion extends UpdateCompanion<FileRecord> {
     Value<String>? directoryPath,
     Value<int>? sizeBytes,
     Value<int>? modifiedAtEpochMs,
+    Value<bool>? isDirectory,
     Value<int>? lastSeenRunId,
     Value<int>? rowid,
   }) {
@@ -981,6 +1030,7 @@ class FileRecordsCompanion extends UpdateCompanion<FileRecord> {
       directoryPath: directoryPath ?? this.directoryPath,
       sizeBytes: sizeBytes ?? this.sizeBytes,
       modifiedAtEpochMs: modifiedAtEpochMs ?? this.modifiedAtEpochMs,
+      isDirectory: isDirectory ?? this.isDirectory,
       lastSeenRunId: lastSeenRunId ?? this.lastSeenRunId,
       rowid: rowid ?? this.rowid,
     );
@@ -1013,6 +1063,9 @@ class FileRecordsCompanion extends UpdateCompanion<FileRecord> {
     if (modifiedAtEpochMs.present) {
       map['modified_at_epoch_ms'] = Variable<int>(modifiedAtEpochMs.value);
     }
+    if (isDirectory.present) {
+      map['is_directory'] = Variable<bool>(isDirectory.value);
+    }
     if (lastSeenRunId.present) {
       map['last_seen_run_id'] = Variable<int>(lastSeenRunId.value);
     }
@@ -1033,6 +1086,7 @@ class FileRecordsCompanion extends UpdateCompanion<FileRecord> {
           ..write('directoryPath: $directoryPath, ')
           ..write('sizeBytes: $sizeBytes, ')
           ..write('modifiedAtEpochMs: $modifiedAtEpochMs, ')
+          ..write('isDirectory: $isDirectory, ')
           ..write('lastSeenRunId: $lastSeenRunId, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -1887,7 +1941,16 @@ class $$LocationsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$LocationsTable, Location>(table),
+                  BaseReferences<_$FindoraDatabase, $LocationsTable, Location>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -1918,6 +1981,7 @@ typedef $$FileRecordsTableCreateCompanionBuilder =
       required String directoryPath,
       required int sizeBytes,
       required int modifiedAtEpochMs,
+      Value<bool> isDirectory,
       required int lastSeenRunId,
       Value<int> rowid,
     });
@@ -1931,6 +1995,7 @@ typedef $$FileRecordsTableUpdateCompanionBuilder =
       Value<String> directoryPath,
       Value<int> sizeBytes,
       Value<int> modifiedAtEpochMs,
+      Value<bool> isDirectory,
       Value<int> lastSeenRunId,
       Value<int> rowid,
     });
@@ -1981,6 +2046,11 @@ class $$FileRecordsTableFilterComposer
 
   ColumnFilters<int> get modifiedAtEpochMs => $composableBuilder(
     column: $table.modifiedAtEpochMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isDirectory => $composableBuilder(
+    column: $table.isDirectory,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2039,6 +2109,11 @@ class $$FileRecordsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isDirectory => $composableBuilder(
+    column: $table.isDirectory,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get lastSeenRunId => $composableBuilder(
     column: $table.lastSeenRunId,
     builder: (column) => ColumnOrderings(column),
@@ -2081,6 +2156,11 @@ class $$FileRecordsTableAnnotationComposer
 
   GeneratedColumn<int> get modifiedAtEpochMs => $composableBuilder(
     column: $table.modifiedAtEpochMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isDirectory => $composableBuilder(
+    column: $table.isDirectory,
     builder: (column) => column,
   );
 
@@ -2129,6 +2209,7 @@ class $$FileRecordsTableTableManager
                 Value<String> directoryPath = const Value.absent(),
                 Value<int> sizeBytes = const Value.absent(),
                 Value<int> modifiedAtEpochMs = const Value.absent(),
+                Value<bool> isDirectory = const Value.absent(),
                 Value<int> lastSeenRunId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => FileRecordsCompanion(
@@ -2140,6 +2221,7 @@ class $$FileRecordsTableTableManager
                 directoryPath: directoryPath,
                 sizeBytes: sizeBytes,
                 modifiedAtEpochMs: modifiedAtEpochMs,
+                isDirectory: isDirectory,
                 lastSeenRunId: lastSeenRunId,
                 rowid: rowid,
               ),
@@ -2153,6 +2235,7 @@ class $$FileRecordsTableTableManager
                 required String directoryPath,
                 required int sizeBytes,
                 required int modifiedAtEpochMs,
+                Value<bool> isDirectory = const Value.absent(),
                 required int lastSeenRunId,
                 Value<int> rowid = const Value.absent(),
               }) => FileRecordsCompanion.insert(
@@ -2164,11 +2247,21 @@ class $$FileRecordsTableTableManager
                 directoryPath: directoryPath,
                 sizeBytes: sizeBytes,
                 modifiedAtEpochMs: modifiedAtEpochMs,
+                isDirectory: isDirectory,
                 lastSeenRunId: lastSeenRunId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$FileRecordsTable, FileRecord>(table),
+                  BaseReferences<
+                    _$FindoraDatabase,
+                    $FileRecordsTable,
+                    FileRecord
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -2389,7 +2482,16 @@ class $$AccessFailuresTableTableManager
                 recordedAtEpochMs: recordedAtEpochMs,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$AccessFailuresTable, AccessFailure>(table),
+                  BaseReferences<
+                    _$FindoraDatabase,
+                    $AccessFailuresTable,
+                    AccessFailure
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -2535,7 +2637,16 @@ class $$IndexMetadataTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$IndexMetadataTable, IndexMetadataData>(table),
+                  BaseReferences<
+                    _$FindoraDatabase,
+                    $IndexMetadataTable,
+                    IndexMetadataData
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),

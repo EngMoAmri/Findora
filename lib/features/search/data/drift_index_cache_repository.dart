@@ -57,6 +57,7 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
         directoryPath: row.directoryPath,
         sizeBytes: row.sizeBytes,
         modifiedAtEpochMs: row.modifiedAtEpochMs,
+        isDirectory: row.isDirectory,
       );
       records[record.absolutePath] = record;
       if (index % 512 == 511) {
@@ -410,6 +411,7 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
     directoryPath: row.directoryPath,
     sizeBytes: row.sizeBytes,
     modifiedAtEpochMs: row.modifiedAtEpochMs,
+    isDirectory: row.isDirectory,
   );
 
   @override
@@ -464,7 +466,8 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
             oldRecord.name == record.name &&
             oldRecord.directoryPath == record.directoryPath &&
             oldRecord.extension == record.extension &&
-            oldRecord.fileType == record.fileType;
+            oldRecord.fileType == record.fileType &&
+            oldRecord.isDirectory == record.isDirectory;
         if (unchanged) continue;
         recordCompanions.add(
           FileRecordsCompanion.insert(
@@ -476,6 +479,7 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
             directoryPath: record.directoryPath,
             sizeBytes: record.sizeBytes,
             modifiedAtEpochMs: record.modifiedAtEpochMs,
+            isDirectory: Value(record.isDirectory),
             lastSeenRunId: snapshot.metadata.lastIndexRunId ?? 0,
           ),
         );

@@ -61,8 +61,8 @@ final class SearchMatcher {
   /// Matches [record] against a case-folded, non-empty [normalizedQuery].
   ///
   /// Callers are responsible for query-length validation. The ordering of these
-  /// checks gives contiguous filename matches precedence over directory matches
-  /// and fuzzy-only matches, as required by the search relevance policy.
+  /// Matching checks only the record name. Directory records therefore match
+  /// by their own name, while files inside a matching directory do not.
   SearchMatch? matchAny(FileRecord record, Iterable<String> normalizedTerms) {
     SearchMatch? strongest;
     for (final term in normalizedTerms) {
@@ -83,7 +83,7 @@ final class SearchMatcher {
     SearchMatch? strongest;
     final foldedName = caseFold(record.name);
     for (final term in normalizedTerms) {
-      final matchKind = _matchKind(foldedName, '', term);
+      final matchKind = _matchKind(foldedName, term);
       if (matchKind == null) continue;
       final candidate = SearchMatch(
         record: record,
@@ -113,11 +113,7 @@ final class SearchMatcher {
 
     final foldedName = caseFold(record.name);
     final foldedDirectoryPath = caseFold(record.directoryPath);
-    final matchKind = _matchKind(
-      foldedName,
-      foldedDirectoryPath,
-      normalizedQuery,
-    );
+    final matchKind = _matchKind(foldedName, normalizedQuery);
     if (matchKind == null) {
       return null;
     }
@@ -137,19 +133,12 @@ final class SearchMatcher {
     );
   }
 
-  SearchMatchKind? _matchKind(
-    String foldedName,
-    String foldedDirectoryPath,
-    String normalizedQuery,
-  ) {
+  SearchMatchKind? _matchKind(String foldedName, String normalizedQuery) {
     if (foldedName.startsWith(normalizedQuery)) {
       return SearchMatchKind.namePrefixSubstring;
     }
     if (foldedName.contains(normalizedQuery)) {
       return SearchMatchKind.nameSubstring;
-    }
-    if (foldedDirectoryPath.contains(normalizedQuery)) {
-      return SearchMatchKind.directorySubstring;
     }
     if (_isFuzzyMatch(foldedName, normalizedQuery)) {
       return SearchMatchKind.fuzzy;

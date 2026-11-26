@@ -1,6 +1,9 @@
 import 'model_helpers.dart';
 
-/// One readable, non-directory file captured from filesystem metadata.
+/// One readable filesystem entry captured from metadata.
+///
+/// Directory entries have [isDirectory] set to true and use an empty
+/// extension.
 final class FileRecord {
   FileRecord({
     required String id,
@@ -12,6 +15,7 @@ final class FileRecord {
     required String directoryPath,
     required this.sizeBytes,
     required this.modifiedAtEpochMs,
+    this.isDirectory = false,
   }) : id = requiredModelValue(id, 'id'),
        rootPath = requiredModelValue(rootPath, 'rootPath'),
        absolutePath = requiredModelValue(absolutePath, 'absolutePath'),
@@ -45,6 +49,9 @@ final class FileRecord {
   /// File modification time as raw epoch milliseconds, not formatted text.
   final int modifiedAtEpochMs;
 
+  /// True when this record represents a directory rather than a file.
+  final bool isDirectory;
+
   Map<String, Object?> toDto() => <String, Object?>{
     'id': id,
     'rootPath': rootPath,
@@ -55,6 +62,7 @@ final class FileRecord {
     'directoryPath': directoryPath,
     'sizeBytes': sizeBytes,
     'modifiedAtEpochMs': modifiedAtEpochMs,
+    'isDirectory': isDirectory,
   };
 
   factory FileRecord.fromDto(Map<Object?, Object?> dto) => FileRecord(
@@ -67,6 +75,9 @@ final class FileRecord {
     directoryPath: readModelString(dto, 'directoryPath'),
     sizeBytes: readModelInt(dto, 'sizeBytes'),
     modifiedAtEpochMs: readModelInt(dto, 'modifiedAtEpochMs'),
+    isDirectory: dto['isDirectory'] is bool
+        ? dto['isDirectory']! as bool
+        : false,
   );
 
   @override
@@ -80,7 +91,8 @@ final class FileRecord {
       fileType == other.fileType &&
       directoryPath == other.directoryPath &&
       sizeBytes == other.sizeBytes &&
-      modifiedAtEpochMs == other.modifiedAtEpochMs;
+      modifiedAtEpochMs == other.modifiedAtEpochMs &&
+      isDirectory == other.isDirectory;
 
   @override
   int get hashCode => Object.hash(
@@ -93,5 +105,6 @@ final class FileRecord {
     directoryPath,
     sizeBytes,
     modifiedAtEpochMs,
+    isDirectory,
   );
 }

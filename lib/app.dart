@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:window_manager/window_manager.dart';
+import 'package:window_manager/legacy.dart';
 
 import 'package:findora/core/di/providers.dart';
 import 'package:findora/core/models/domain_models.dart';
@@ -82,69 +82,72 @@ class _FindoraShellState extends ConsumerState<FindoraShell> {
     final controller = ref.read(appControllerProvider.notifier);
     final searchPage = _page == _ShellPage.search;
 
-    return Scaffold(
-      body: SafeArea(
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: <Color>[Color(0xFF25103F), Color(0xFF150A29)],
-            ),
-          ),
-          child: Column(
-            children: <Widget>[
-              FindoraHeader(
-                selectedSection: searchPage
-                    ? FindoraHeaderSection.file
-                    : _page == _ShellPage.help
-                    ? FindoraHeaderSection.help
-                    : FindoraHeaderSection.tools,
-                onFilePressed: searchPage
-                    ? null
-                    : () => _showPage(_ShellPage.search),
-                hasSelectedFile: searchPage && state.selectedResultId != null,
-                onOpenSelectedPressed: searchPage
-                    ? () => _invokeSelectedFileAction(
-                        FileAction.open,
-                        state,
-                        controller,
-                      )
-                    : null,
-                onRevealSelectedPressed: searchPage
-                    ? () => _invokeSelectedFileAction(
-                        FileAction.reveal,
-                        state,
-                        controller,
-                      )
-                    : null,
-                onCopySelectedPressed: searchPage
-                    ? () => _invokeSelectedFileAction(
-                        FileAction.copyPath,
-                        state,
-                        controller,
-                      )
-                    : null,
-                onClearSearchPressed: searchPage
-                    ? () => controller.setQuery('')
-                    : null,
-                onExitPressed: searchPage
-                    ? () => unawaited(windowManager.close())
-                    : null,
-                onLocationsPressed: () => _showPage(_ShellPage.locations),
-                onFailuresPressed: () => _showPage(_ShellPage.failures),
-                onIndexSettingsPressed: () =>
-                    _showPage(_ShellPage.indexSettings),
-                onFileCategoriesPressed: () =>
-                    _showPage(_ShellPage.fileCategories),
-                onCloudAiSettingsPressed: () =>
-                    _showPage(_ShellPage.cloudAiSettings),
-                onHelpPressed: () => _showPage(_ShellPage.help),
-                onReindexPressed: controller.reindex,
+    return DragToResizeArea(
+      resizeEdgeSize: 8,
+      child: Scaffold(
+        body: SafeArea(
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: <Color>[Color(0xFF25103F), Color(0xFF150A29)],
               ),
-              Expanded(child: _buildPage(state)),
-              FindoraFooter(state: state),
-            ],
+            ),
+            child: Column(
+              children: <Widget>[
+                FindoraHeader(
+                  selectedSection: searchPage
+                      ? FindoraHeaderSection.file
+                      : _page == _ShellPage.help
+                      ? FindoraHeaderSection.help
+                      : FindoraHeaderSection.tools,
+                  onFilePressed: searchPage
+                      ? null
+                      : () => _showPage(_ShellPage.search),
+                  hasSelectedFile: searchPage && state.selectedResultId != null,
+                  onOpenSelectedPressed: searchPage
+                      ? () => _invokeSelectedFileAction(
+                          FileAction.open,
+                          state,
+                          controller,
+                        )
+                      : null,
+                  onRevealSelectedPressed: searchPage
+                      ? () => _invokeSelectedFileAction(
+                          FileAction.reveal,
+                          state,
+                          controller,
+                        )
+                      : null,
+                  onCopySelectedPressed: searchPage
+                      ? () => _invokeSelectedFileAction(
+                          FileAction.copyPath,
+                          state,
+                          controller,
+                        )
+                      : null,
+                  onClearSearchPressed: searchPage
+                      ? () => controller.setQuery('')
+                      : null,
+                  onExitPressed: searchPage
+                      ? () => unawaited(windowManager.close())
+                      : null,
+                  onLocationsPressed: () => _showPage(_ShellPage.locations),
+                  onFailuresPressed: () => _showPage(_ShellPage.failures),
+                  onIndexSettingsPressed: () =>
+                      _showPage(_ShellPage.indexSettings),
+                  onFileCategoriesPressed: () =>
+                      _showPage(_ShellPage.fileCategories),
+                  onCloudAiSettingsPressed: () =>
+                      _showPage(_ShellPage.cloudAiSettings),
+                  onHelpPressed: () => _showPage(_ShellPage.help),
+                  onReindexPressed: controller.reindex,
+                ),
+                Expanded(child: _buildPage(state)),
+                FindoraFooter(state: state),
+              ],
+            ),
           ),
         ),
       ),

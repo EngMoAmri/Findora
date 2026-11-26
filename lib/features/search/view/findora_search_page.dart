@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:findora/core/di/providers.dart';
@@ -28,7 +27,6 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
   late final FocusNode _resultsFocusNode;
   bool _noticeDialogOpen = false;
   bool _initialQuerySynchronized = false;
-  String _selectedCategory = 'All files';
 
   @override
   void initState() {
@@ -82,26 +80,6 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
     }
   }
 
-  KeyEventResult _handleDesktopShortcut(FocusNode _, KeyEvent event) {
-    if (event is! KeyDownEvent || !HardwareKeyboard.instance.isControlPressed) {
-      return KeyEventResult.ignored;
-    }
-
-    switch (event.logicalKey) {
-      case LogicalKeyboardKey.keyF:
-        _searchFocusNode.requestFocus();
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.keyO:
-        widget.onOpenLocations?.call();
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.keyR:
-        unawaited(ref.read(appControllerProvider.notifier).reindex());
-        return KeyEventResult.handled;
-      default:
-        return KeyEventResult.ignored;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.listen<FindoraState>(appControllerProvider, (previous, next) {
@@ -139,88 +117,55 @@ class _FindoraSearchPageState extends ConsumerState<FindoraSearchPage> {
     }
     final formatter = ResultValueFormatter(ref.watch(launchLocaleProvider));
 
-    return Focus(
-      autofocus: true,
-      onKeyEvent: _handleDesktopShortcut,
-      child: Shortcuts(
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.keyF, control: true):
-              _FocusSearchIntent(),
-          SingleActivator(LogicalKeyboardKey.keyO, control: true):
-              _SelectLocationIntent(),
-          SingleActivator(LogicalKeyboardKey.keyR, control: true):
-              _ReindexIntent(),
-        },
-        child: Actions(
-          actions: <Type, Action<Intent>>{
-            _FocusSearchIntent: CallbackAction<_FocusSearchIntent>(
-              onInvoke: (_) {
-                _searchFocusNode.requestFocus();
-                return null;
-              },
-            ),
-            _SelectLocationIntent: CallbackAction<_SelectLocationIntent>(
-              onInvoke: (_) {
-                widget.onOpenLocations?.call();
-                return null;
-              },
-            ),
-            _ReindexIntent: CallbackAction<_ReindexIntent>(
-              onInvoke: (_) {
-                unawaited(controller.reindex());
-                return null;
-              },
-            ),
-          },
-          child: Column(
-            children: <Widget>[
-              SearchToolbar(
-                controller: controller,
-                searchController: _searchController,
-                searchFocusNode: _searchFocusNode,
-                naturalLanguageEnabled:
-                    state.preferences.naturalLanguageSearchEnabled,
-                onNaturalLanguageChanged:
-                    controller.setNaturalLanguageSearchEnabled,
-              ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (BuildContext context, BoxConstraints constraints) {
-                    final showCompanion = constraints.maxWidth >= 700;
-                    return Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 2, 14, 13),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          if (showCompanion) ...<Widget>[
-                            CompanionPanel(
-                              selectedCategory: _selectedCategory,
-                              onSelectCategory: (String category) {
-                                setState(() => _selectedCategory = category);
-                              },
-                            ),
-                            const SizedBox(width: 10),
-                          ],
-                          Expanded(
-                            child: SearchResultsSurface(
-                              state: state,
-                              page: controller.firstResultsPage,
-                              formatter: formatter,
-                              resultsFocusNode: _resultsFocusNode,
-                              onSelectResult: controller.selectResult,
-                              onInvokeFileAction: controller.invokeFileAction,
-                            ),
-                          ),
-                        ],
+    return Column(
+      children: <Widget>[
+        SearchToolbar(
+          controller: controller,
+          searchController: _searchController,
+          searchFocusNode: _searchFocusNode,
+          naturalLanguageEnabled:
+              state.preferences.naturalLanguageSearchEnabled,
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final showCompanion = constraints.maxWidth >= 700;
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(14, 2, 14, 13),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    if (showCompanion) ...<Widget>[
+                      SizedBox(
+                        width: 290,
+                        child: CompanionPanel(
+                          naturalLanguageEnabled:
+                              state.preferences.naturalLanguageSearchEnabled,
+                          onNaturalLanguageChanged:
+                              controller.setNaturalLanguageSearchEnabled,
+                        ),
                       ),
-                    );
-                  },
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(
+                      child: SearchResultsSurface(
+                        state: state,
+                        page: controller.selectedPage,
+                        formatter: formatter,
+                        resultsFocusNode: _resultsFocusNode,
+                        onSelectResult: controller.selectResult,
+                        onInvokeFileAction: controller.invokeFileAction,
+                        onSort: controller.sortResults,
+                        onPageChanged: controller.selectPage,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              );
+            },
           ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -234,16 +179,4 @@ String? _actionError(ActionResult? actionResult) {
   if (actionResult == null) return null;
   return '${actionResult.action.name} failed for ${actionResult.absolutePath}: '
       '${actionResult.message ?? 'Unknown error'}';
-}
-
-class _FocusSearchIntent extends Intent {
-  const _FocusSearchIntent();
-}
-
-class _SelectLocationIntent extends Intent {
-  const _SelectLocationIntent();
-}
-
-class _ReindexIntent extends Intent {
-  const _ReindexIntent();
 }

@@ -6,7 +6,6 @@ import 'package:findora/core/di/providers.dart';
 import 'package:findora/core/protocol/worker_protocol.dart';
 import 'package:findora/core/services/application_services.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -30,7 +29,7 @@ void main() {
     expect(find.byKey(const Key('file-open-selected-control')), findsOneWidget);
     expect(find.byKey(const Key('file-clear-search-control')), findsOneWidget);
     expect(find.byKey(const Key('file-exit-control')), findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.tapAt(const Offset(1, 1));
     await tester.pump();
     await tester.tap(find.byKey(const Key('tools-navigation-control')));
     await tester.pump();
@@ -71,30 +70,6 @@ void main() {
       find.byKey(const Key('submit-natural-language-search')),
       findsOneWidget,
     );
-  });
-
-  testWidgets('Ctrl+F returns focus to the search input', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [indexSearchWorkerProvider.overrideWithValue(_IdleWorker())],
-        child: const FindoraApp(),
-      ),
-    );
-    await tester.pump();
-
-    final searchInput = find.byKey(const Key('search-input'));
-    final searchFocusNode = tester.widget<TextField>(searchInput).focusNode!;
-    await tester.pump();
-    expect(searchFocusNode.hasFocus, isTrue);
-
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await tester.pump();
-
-    expect(searchFocusNode.hasFocus, isTrue);
   });
 
   testWidgets('locations page returns to search with its back button', (

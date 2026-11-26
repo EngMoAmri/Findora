@@ -1,10 +1,9 @@
-import 'dart:async';
 import 'dart:ui' show Color, PlatformDispatcher;
 
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:window_manager/legacy.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'package:findora/core/database/database_connection.dart';
@@ -24,29 +23,25 @@ Future<FindoraDatabase> _openDatabaseOrFallback() async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await windowManager.ensureInitialized();
-
-  const windowOptions = WindowOptions(
-    size: Size(800, 600),
-    minimumSize: Size(760, 560),
-    center: true,
-    backgroundColor: Color(0xFF150A29),
-    title: 'Findora',
-    titleBarStyle: TitleBarStyle.hidden,
-    windowButtonVisibility: false,
-  );
-
-  unawaited(
-    windowManager.waitUntilReadyToShow(windowOptions, () async {
-      await windowManager.setAsFrameless();
-      await windowManager.setResizable(true);
-      await windowManager.show();
-      await windowManager.focus();
-    }),
-  );
+  _configureMainWindow();
 
   final launchLocale = PlatformDispatcher.instance.locale;
   runApp(_DatabaseBootstrap(launchLocale: launchLocale));
+}
+
+void _configureMainWindow() {
+  final window = WindowManager.instance.getCurrent();
+  if (window == null) return;
+
+  window.setSize(const Size(800, 600).toNative(), false);
+  window.minimumSize = const Size(760, 560).toNative();
+  window.center();
+  window.backgroundColor = const Color(0xFF150A29).toNative();
+  window.title = 'Findora';
+  window.setFrameless(true);
+  window.isResizable = true;
+  window.show();
+  window.focus();
 }
 
 class _DatabaseBootstrap extends StatefulWidget {

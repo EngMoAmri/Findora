@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:window_manager/legacy.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'package:findora/core/di/providers.dart';
 import 'package:findora/core/models/domain_models.dart';
@@ -76,6 +76,10 @@ class _FindoraShellState extends ConsumerState<FindoraShell> {
     }
   }
 
+  void _closeWindow() {
+    WindowManager.instance.getCurrent()?.close();
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appControllerProvider);
@@ -130,9 +134,7 @@ class _FindoraShellState extends ConsumerState<FindoraShell> {
                   onClearSearchPressed: searchPage
                       ? () => controller.setQuery('')
                       : null,
-                  onExitPressed: searchPage
-                      ? () => unawaited(windowManager.close())
-                      : null,
+                  onExitPressed: searchPage ? _closeWindow : null,
                   onLocationsPressed: () => _showPage(_ShellPage.locations),
                   onFailuresPressed: () => _showPage(_ShellPage.failures),
                   onIndexSettingsPressed: () =>

@@ -1,19 +1,29 @@
-import 'package:flutter/material.dart';
-import 'package:window_manager/legacy.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'package:findora/core/theme/findora_theme.dart';
 
-Future<void> _toggleWindowMaximize() async {
+void _toggleWindowMaximize() {
   try {
-    if (await windowManager.isMaximized()) {
-      await windowManager.unmaximize();
+    final window = WindowManager.instance.getCurrent();
+    if (window == null) return;
+    if (window.isMaximized) {
+      window.unmaximize();
     } else {
-      await windowManager.maximize();
+      window.maximize();
     }
   } on Object catch (error, stackTrace) {
     debugPrint('Unable to toggle window maximize: $error');
     debugPrintStack(stackTrace: stackTrace);
   }
+}
+
+void _minimizeWindow() {
+  WindowManager.instance.getCurrent()?.minimize();
+}
+
+void _closeWindow() {
+  WindowManager.instance.getCurrent()?.close();
 }
 
 enum FindoraHeaderSection { file, tools, help }
@@ -243,7 +253,7 @@ class FindoraHeader extends StatelessWidget {
                         const SizedBox(width: 8),
                         IconButton(
                           tooltip: 'Minimize',
-                          onPressed: windowManager.minimize,
+                          onPressed: _minimizeWindow,
                           icon: const Icon(Icons.remove, size: 23),
                         ),
                         IconButton(
@@ -253,7 +263,7 @@ class FindoraHeader extends StatelessWidget {
                         ),
                         IconButton(
                           tooltip: 'Close',
-                          onPressed: windowManager.close,
+                          onPressed: _closeWindow,
                           icon: Image.asset(
                             'assets/images/skull.png',
                             width: 25,

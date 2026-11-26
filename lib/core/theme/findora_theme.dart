@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Colors and Material defaults shared by the Halloween desktop shell.
 abstract final class FindoraColors {

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/core/formatting/result_value_formatter.dart';

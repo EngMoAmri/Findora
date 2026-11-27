@@ -1,0 +1,125 @@
+name: Build Desktop Releases
+
+on:
+  push:
+    branches:
+      - release/**
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      raw_version: ${{ steps.pubspec.outputs.raw_version }}
+      version_name: ${{ steps.pubspec.outputs.version_name }}
+      build_number: ${{ steps.pubspec.outputs.build_number }}
+      release_tag: ${{ steps.pubspec.outputs.release_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Read version from pubspec.yaml
+        id: pubspec
+        run: |
+          RAW_VERSION=$(awk -F: '/^version:[[:space:]]*/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); gsub(/#.*/, "", $2); gsub(/[[:space:]]+$/, "", $2); print $2; exit}' pubspec.yaml)
+          test -n "$RAW_VERSION"
+
+          if [[ "$RAW_VERSION" == *"+"* ]]; then
+            VERSION_NAME="${RAW_VERSION%%+*}"
+            BUILD_NUMBER="${RAW_VERSION##*+}"
+          else
+            VERSION_NAME="$RAW_VERSION"
+            BUILD_NUMBER="${{ github.run_number }}"
+          fi
+
+          echo "raw_version=$RAW_VERSION" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "release_tag=v$VERSION_NAME" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            build_dir: build\windows\x64\runner\Release
+            artifact_name: app-windows-x64
+            archive_file: app-windows-x64.zip
+          - os: ubuntu-latest
+            platform: linux
+            build_dir: build/linux/x64/release/bundle
+            artifact_name: app-linux-x64
+            archive_file: app-linux-x64.tar.gz
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ninja-build libgtk-3-dev liblzma-dev
+
+      - name: Get dependencies and run tests
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build Windows release
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: flutter build windows --release --build-name="${{ needs.version.outputs.version_name }}" --build-number="${{ needs.version.outputs.build_number }}"
+
+      - name: Build Linux release
+        if: matrix.platform == 'linux'
+        run: flutter build linux --release --build-name="${{ needs.version.outputs.version_name }}" --build-number="${{ needs.version.outputs.build_number }}"
+
+      - name: Package Windows release
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: Compress-Archive -Path "${{ matrix.build_dir }}\*" -DestinationPath "${{ matrix.archive_file }}" -Force
+
+      - name: Package Linux release
+        if: matrix.platform == 'linux'
+        run: tar -czf "${{ matrix.archive_file }}" -C "${{ matrix.build_dir }}" .
+
+      - name: Upload release archive artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.archive_file }}
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release archives
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.version.outputs.release_tag }}
+          name: Release ${{ needs.version.outputs.raw_version }}
+          body: |
+            Automated Windows and Linux desktop builds for version `${{ needs.version.outputs.raw_version }}` from commit `${{ github.sha }}` on `${{ github.ref_name }}`.
+          files: release-assets/*

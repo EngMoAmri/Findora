@@ -364,8 +364,9 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
   }
 
   int _intValue(Object? value) {
-    if (value is! int)
+    if (value is! int) {
       throw const FormatException('Expected an integer value.');
+    }
     return value;
   }
 

@@ -107,8 +107,9 @@ final class FileSearchGroup extends FileSearchExpression {
     required this.operator,
     required Iterable<FileSearchExpression> conditions,
   }) : conditions = List<FileSearchExpression>.unmodifiable(conditions) {
-    if (this.conditions.isEmpty)
+    if (this.conditions.isEmpty) {
       throw ArgumentError('conditions must not be empty');
+    }
   }
 
   final FileSearchLogicalOperator operator;

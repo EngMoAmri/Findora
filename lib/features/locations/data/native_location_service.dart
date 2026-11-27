@@ -111,12 +111,11 @@ final class NativeLocationService implements LocationService {
 /// admission rules. It never changes caller-owned application state directly.
 final class LocationChooser {
   LocationChooser({
-    required LocationService locationService,
+    required this._locationService,
     DirectoryAccessibility? directoryAccessibility,
     SelectedLocationReducers? reducers,
     PathPolicy? pathPolicy,
-  }) : _locationService = locationService,
-       _directoryAccessibility =
+  }) : _directoryAccessibility =
            directoryAccessibility ?? const LocalDirectoryAccessibility(),
        _reducers = reducers ?? SelectedLocationReducers(pathPolicy: pathPolicy),
        _pathPolicy = pathPolicy ?? PathPolicy();

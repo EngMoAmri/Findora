@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:path/path.dart' as p;
 import 'package:watcher/watcher.dart';
 
 import 'package:findora/features/search/view/app_controller.dart';
@@ -11,6 +12,9 @@ import 'package:findora/core/services/application_services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+final String _documentsRoot = p.join(p.current, 'documents');
+final String _missingRoot = p.join(p.current, 'missing');
+
 void main() {
   group('AppController', () {
     test(
@@ -20,7 +24,7 @@ void main() {
         final container = _container(
           worker: worker,
           locationService: _FakeLocationService(
-            choice: const LocationChoice.directory('/documents'),
+            choice: LocationChoice.directory(_documentsRoot),
           ),
         );
         addTearDown(container.dispose);
@@ -40,19 +44,19 @@ void main() {
             recordsCreated: 1,
           ),
         );
-        final record = _record('/documents/report.txt');
+        final record = _record(p.join(_documentsRoot, 'report.txt'));
         worker.emit(
           IndexCompletedEvent(
             runId: 1,
             partitions: <String, RootIndexPartition>{
-              '/documents': RootIndexPartition(
-                rootPath: '/documents',
+              _documentsRoot: RootIndexPartition(
+                rootPath: _documentsRoot,
                 recordsByAbsolutePath: <String, FileRecord>{record.id: record},
               ),
             },
             accessFailures: <AccessFailure>[
               AccessFailure(
-                path: '/documents/private',
+                path: p.join(_documentsRoot, 'private'),
                 message: 'Unable to read filesystem metadata at this path.',
                 runId: 1,
               ),
@@ -74,7 +78,7 @@ void main() {
               .accessFailures
               .single
               .path,
-          '/documents/private',
+          p.join(_documentsRoot, 'private'),
         );
 
         worker.emit(
@@ -95,7 +99,7 @@ void main() {
       final container = _container(
         worker: worker,
         locationService: _FakeLocationService(
-          choice: const LocationChoice.directory('/documents'),
+          choice: LocationChoice.directory(_documentsRoot),
         ),
       );
       addTearDown(container.dispose);
@@ -104,13 +108,13 @@ void main() {
 
       await controller.selectLocations();
       await controller.reindex();
-      final record = _record('/documents/report.txt');
+      final record = _record(p.join(_documentsRoot, 'report.txt'));
       worker.emit(
         IndexCompletedEvent(
           runId: 1,
           partitions: <String, RootIndexPartition>{
-            '/documents': RootIndexPartition(
-              rootPath: '/documents',
+            _documentsRoot: RootIndexPartition(
+              rootPath: _documentsRoot,
               recordsByAbsolutePath: <String, FileRecord>{record.id: record},
             ),
           },
@@ -119,7 +123,7 @@ void main() {
         ),
       );
       await controller.reindex();
-      await controller.removeLocation('/documents');
+      await controller.removeLocation(_documentsRoot);
 
       expect(container.read(appControllerProvider).selectedRootPaths, isEmpty);
       expect(container.read(appControllerProvider).fileRecordCount, 0);
@@ -131,7 +135,7 @@ void main() {
       );
       expect(
         worker.commands.whereType<RemoveRootCommand>().single.rootPath,
-        '/documents',
+        _documentsRoot,
       );
     });
 
@@ -140,7 +144,7 @@ void main() {
       () async {
         final worker = _FakeWorker();
         final locationService = _FakeLocationService(
-          choice: const LocationChoice.directory('/documents'),
+          choice: LocationChoice.directory(_documentsRoot),
         );
         final container = _container(
           worker: worker,
@@ -152,13 +156,13 @@ void main() {
 
         await controller.selectLocations();
         await controller.reindex();
-        final record = _record('/documents/report.txt');
+        final record = _record(p.join(_documentsRoot, 'report.txt'));
         worker.emit(
           IndexCompletedEvent(
             runId: 1,
             partitions: <String, RootIndexPartition>{
-              '/documents': RootIndexPartition(
-                rootPath: '/documents',
+              _documentsRoot: RootIndexPartition(
+                rootPath: _documentsRoot,
                 recordsByAbsolutePath: <String, FileRecord>{record.id: record},
               ),
             },
@@ -167,7 +171,7 @@ void main() {
           ),
         );
 
-        locationService.choice = const LocationChoice.directory('/missing');
+        locationService.choice = LocationChoice.directory(_missingRoot);
         locationService.fileSystemAccessible = false;
         await controller.selectLocations();
         controller.recordFileActionResult(
@@ -188,8 +192,8 @@ void main() {
 
         final state = container.read(appControllerProvider);
         expect(state.fileRecordCount, 1);
-        expect(state.selectedRootPaths, <String>['/documents']);
-        expect(state.locationError, contains('/missing'));
+        expect(state.selectedRootPaths, <String>[_documentsRoot]);
+        expect(state.locationError, contains(_missingRoot));
         expect(state.lastActionResult?.absolutePath, record.absolutePath);
         expect(state.indexState.status, IndexStatus.failed);
       },
@@ -200,7 +204,7 @@ void main() {
       final container = _container(
         worker: worker,
         locationService: _FakeLocationService(
-          choice: const LocationChoice.directory('/documents'),
+          choice: LocationChoice.directory(_documentsRoot),
         ),
         fileChangeWatcher: watcher,
       );
@@ -210,8 +214,12 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       await controller.selectLocations();
-      watcher.emit(WatchEvent(ChangeType.MODIFY, '/documents/report.txt'));
-      watcher.emit(WatchEvent(ChangeType.MODIFY, '/documents/report.txt'));
+      watcher.emit(
+        WatchEvent(ChangeType.MODIFY, p.join(_documentsRoot, 'report.txt')),
+      );
+      watcher.emit(
+        WatchEvent(ChangeType.MODIFY, p.join(_documentsRoot, 'report.txt')),
+      );
       await Future<void>.delayed(const Duration(milliseconds: 900));
 
       expect(worker.commands.whereType<RefreshIndexCommand>(), hasLength(1));
@@ -274,12 +282,12 @@ ProviderContainer _container({
 
 FileRecord _record(String path) => FileRecord(
   id: path,
-  rootPath: '/documents',
+  rootPath: _documentsRoot,
   absolutePath: path,
-  name: 'report.txt',
-  extension: 'txt',
+  name: p.basename(path),
+  extension: p.extension(path).replaceFirst('.', ''),
   fileType: 'TXT',
-  directoryPath: '/documents',
+  directoryPath: p.dirname(path),
   sizeBytes: 5,
   modifiedAtEpochMs: 0,
 );
@@ -391,7 +399,9 @@ void _task64Tests() {
         SearchCompletedEvent(
           requestId: 1,
           indexGeneration: 0,
-          orderedResults: <SearchResult>[_result('/documents/old.txt')],
+          orderedResults: <SearchResult>[
+            _result(p.join(_documentsRoot, 'old.txt')),
+          ],
           totalCount: 1,
           elapsedMs: 1,
         ),
@@ -402,14 +412,16 @@ void _task64Tests() {
         SearchCompletedEvent(
           requestId: command.requestId,
           indexGeneration: command.indexGeneration + 1,
-          orderedResults: <SearchResult>[_result('/documents/stale-index.txt')],
+          orderedResults: <SearchResult>[
+            _result(p.join(_documentsRoot, 'stale-index.txt')),
+          ],
           totalCount: 1,
           elapsedMs: 1,
         ),
       );
       expect(container.read(appControllerProvider).orderedResults, isEmpty);
 
-      final accepted = _result('/documents/report.txt');
+      final accepted = _result(p.join(_documentsRoot, 'report.txt'));
       worker.emit(
         SearchCompletedEvent(
           requestId: command.requestId,
@@ -434,7 +446,7 @@ void _task64Tests() {
       final container = _container(
         worker: worker,
         locationService: _FakeLocationService(
-          choice: const LocationChoice.directory('/documents'),
+          choice: LocationChoice.directory(_documentsRoot),
         ),
       );
       addTearDown(container.dispose);
@@ -443,13 +455,13 @@ void _task64Tests() {
 
       await controller.selectLocations();
       await controller.reindex();
-      final indexedRecord = _record('/documents/report.txt');
+      final indexedRecord = _record(p.join(_documentsRoot, 'report.txt'));
       worker.emit(
         IndexCompletedEvent(
           runId: 1,
           partitions: <String, RootIndexPartition>{
-            '/documents': RootIndexPartition(
-              rootPath: '/documents',
+            _documentsRoot: RootIndexPartition(
+              rootPath: _documentsRoot,
               recordsByAbsolutePath: <String, FileRecord>{
                 indexedRecord.id: indexedRecord,
               },
@@ -490,7 +502,7 @@ void _task64Tests() {
     await Future<void>.delayed(const Duration(milliseconds: 300));
     final results = List<SearchResult>.generate(
       101,
-      (index) => _result('/documents/report-$index.txt'),
+      (index) => _result(p.join(_documentsRoot, 'report-$index.txt')),
     );
     final firstPage = results.sublist(0, 100);
     final secondPage = results.sublist(100);
@@ -542,7 +554,7 @@ void _task64Tests() {
       final actions = _FakeFileActionService(
         result: ActionResult.failure(
           FileAction.reveal,
-          '/documents/report.txt',
+          p.join(_documentsRoot, 'report.txt'),
           'not found',
         ),
       );
@@ -557,7 +569,7 @@ void _task64Tests() {
 
       controller.setQuery('report');
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      final result = _result('/documents/report.txt');
+      final result = _result(p.join(_documentsRoot, 'report.txt'));
       worker.emit(
         SearchCompletedEvent(
           requestId: 1,
@@ -582,12 +594,12 @@ void _task64Tests() {
 SearchResult _result(String path) {
   final record = FileRecord(
     id: path,
-    rootPath: '/documents',
+    rootPath: _documentsRoot,
     absolutePath: path,
-    name: path.split('/').last,
-    extension: 'txt',
+    name: p.basename(path),
+    extension: p.extension(path).replaceFirst('.', ''),
     fileType: 'TXT',
-    directoryPath: '/documents',
+    directoryPath: p.dirname(path),
     sizeBytes: 5,
     modifiedAtEpochMs: 0,
   );

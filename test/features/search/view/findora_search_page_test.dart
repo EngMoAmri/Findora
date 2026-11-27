@@ -1,5 +1,6 @@
 import 'package:findora/app.dart';
 import 'package:findora/features/search/view/findora_search_page.dart';
+import 'package:findora/features/ai/domain/ai_credential_store.dart';
 import 'package:findora/features/search/view/findora_failures_page.dart';
 import 'package:findora/features/search/view/findora_help_page.dart';
 import 'package:findora/core/di/providers.dart';
@@ -15,7 +16,10 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [indexSearchWorkerProvider.overrideWithValue(_IdleWorker())],
+        overrides: [
+          indexSearchWorkerProvider.overrideWithValue(_IdleWorker()),
+          aiCredentialStoreProvider.overrideWithValue(_IdleAiCredentialStore()),
+        ],
         child: const FindoraApp(),
       ),
     );
@@ -53,7 +57,10 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [indexSearchWorkerProvider.overrideWithValue(_IdleWorker())],
+        overrides: [
+          indexSearchWorkerProvider.overrideWithValue(_IdleWorker()),
+          aiCredentialStoreProvider.overrideWithValue(_IdleAiCredentialStore()),
+        ],
         child: const FindoraApp(),
       ),
     );
@@ -77,7 +84,10 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [indexSearchWorkerProvider.overrideWithValue(_IdleWorker())],
+        overrides: [
+          indexSearchWorkerProvider.overrideWithValue(_IdleWorker()),
+          aiCredentialStoreProvider.overrideWithValue(_IdleAiCredentialStore()),
+        ],
         child: const FindoraApp(),
       ),
     );
@@ -99,7 +109,10 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [indexSearchWorkerProvider.overrideWithValue(_IdleWorker())],
+        overrides: [
+          indexSearchWorkerProvider.overrideWithValue(_IdleWorker()),
+          aiCredentialStoreProvider.overrideWithValue(_IdleAiCredentialStore()),
+        ],
         child: const FindoraApp(),
       ),
     );
@@ -121,7 +134,10 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [indexSearchWorkerProvider.overrideWithValue(_IdleWorker())],
+        overrides: [
+          indexSearchWorkerProvider.overrideWithValue(_IdleWorker()),
+          aiCredentialStoreProvider.overrideWithValue(_IdleAiCredentialStore()),
+        ],
         child: const FindoraApp(),
       ),
     );
@@ -139,7 +155,10 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [indexSearchWorkerProvider.overrideWithValue(_IdleWorker())],
+        overrides: [
+          indexSearchWorkerProvider.overrideWithValue(_IdleWorker()),
+          aiCredentialStoreProvider.overrideWithValue(_IdleAiCredentialStore()),
+        ],
         child: const MaterialApp(home: FindoraFailuresPage()),
       ),
     );
@@ -148,6 +167,17 @@ void main() {
     expect(find.byType(FindoraFailuresPage), findsOneWidget);
     expect(find.text('Index failures'), findsOneWidget);
   });
+}
+
+class _IdleAiCredentialStore implements AiCredentialStore {
+  @override
+  Future<String?> readApiKey() async => null;
+
+  @override
+  Future<void> writeApiKey(String apiKey) async {}
+
+  @override
+  Future<void> deleteApiKey() async {}
 }
 
 class _IdleWorker implements IndexSearchWorker {

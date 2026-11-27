@@ -170,13 +170,16 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
       );
     }
 
-    final filtered = _database.select(_database.fileRecords)
+    final countExpression = _database.fileRecords.absolutePath.count();
+    final countQuery = _database.selectOnly(_database.fileRecords)
+      ..addColumns([countExpression])
       ..where(
-        (row) =>
-            row.rootPath.isIn(roots) & _compileSearchExpression(row, query),
+        _database.fileRecords.rootPath.isIn(roots) &
+            _compileSearchExpression(_database.fileRecords, query),
       );
-    final allRows = await filtered.get();
-    final totalCount = allRows.length;
+    final totalCount = await countQuery
+        .map((row) => row.read(countExpression) ?? 0)
+        .getSingle();
 
     final resultQuery = _database.select(_database.fileRecords)
       ..where(
@@ -309,9 +312,9 @@ final class DriftIndexCacheRepository implements IndexCacheRepository {
             ? _pathValues(column, value, negate: true)
             : column
                   .isIn(
-                    _stringValues(
-                      value,
-                    ).map(stringValue).toList(growable: false),
+                    _stringValues(value)
+                        .map(stringValue)
+                        .toList(growable: false),
                   )
                   .not(),
       _ => throw FormatException('Operator is not valid for a text field.'),

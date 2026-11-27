@@ -239,11 +239,12 @@ final class SearchCommand extends WorkerCommand {
     required this.requestId,
     required this.indexGeneration,
     required this.query,
+    this.pageIndex = 0,
     this.structuredQuery,
   }) {
-    if (requestId < 0 || indexGeneration < 0) {
+    if (requestId < 0 || indexGeneration < 0 || pageIndex < 0) {
       throw ArgumentError(
-        'Search request and index generation must not be negative.',
+        'Search request, generation, and page index must not be negative.',
       );
     }
   }
@@ -253,6 +254,7 @@ final class SearchCommand extends WorkerCommand {
   final int requestId;
   final int indexGeneration;
   final String query;
+  final int pageIndex;
 
   /// When present, the worker evaluates this validated request instead of
   /// applying the regular raw-text matcher.
@@ -267,6 +269,7 @@ final class SearchCommand extends WorkerCommand {
       'requestId': requestId,
       'indexGeneration': indexGeneration,
       'query': query,
+      'pageIndex': pageIndex,
       if (structuredQuery != null) 'structuredQuery': structuredQuery!.toDto(),
     });
 
@@ -274,6 +277,7 @@ final class SearchCommand extends WorkerCommand {
     requestId: _int(dto, 'requestId'),
     indexGeneration: _int(dto, 'indexGeneration'),
     query: _string(dto, 'query'),
+    pageIndex: _optionalInt(dto, 'pageIndex') ?? 0,
     structuredQuery: dto['structuredQuery'] is Map
         ? StructuredSearchQuery.fromDto(
             _map(dto['structuredQuery'], 'structuredQuery'),
@@ -571,20 +575,36 @@ final class SearchCompletedEvent extends WorkerEvent {
     required List<SearchResult> orderedResults,
     required this.totalCount,
     required this.elapsedMs,
+    this.pageIndex = 0,
   }) : orderedResults = List<SearchResult>.unmodifiable(orderedResults) {
     if (requestId < 0 ||
         indexGeneration < 0 ||
+        pageIndex < 0 ||
         totalCount < 0 ||
         elapsedMs < 0) {
       throw ArgumentError(
-        'Search identifiers, count, and elapsed time must not be negative.',
+        'Search identifiers, page index, count, and elapsed time must not be negative.',
       );
     }
-    if (totalCount != this.orderedResults.length) {
+    if (this.orderedResults.length > totalCount) {
       throw ArgumentError.value(
-        totalCount,
-        'totalCount',
-        'must equal orderedResults length because all pages are returned',
+        orderedResults.length,
+        'orderedResults',
+        'must not contain more rows than totalCount',
+      );
+    }
+    if (pageIndex >= pageCount && totalCount > 0) {
+      throw ArgumentError.value(
+        pageIndex,
+        'pageIndex',
+        'is outside the result pages',
+      );
+    }
+    if (totalCount == 0 && pageIndex != 0) {
+      throw ArgumentError.value(
+        pageIndex,
+        'pageIndex',
+        'must be zero for empty results',
       );
     }
   }
@@ -596,6 +616,7 @@ final class SearchCompletedEvent extends WorkerEvent {
   final List<SearchResult> orderedResults;
   final int totalCount;
   final int elapsedMs;
+  final int pageIndex;
 
   int get pageCount => (totalCount + 99) ~/ 100;
 
@@ -612,6 +633,7 @@ final class SearchCompletedEvent extends WorkerEvent {
           .toList(growable: false),
       'totalCount': totalCount,
       'elapsedMs': elapsedMs,
+      'pageIndex': pageIndex,
       'pageCount': pageCount,
     });
 
@@ -625,6 +647,7 @@ final class SearchCompletedEvent extends WorkerEvent {
       orderedResults: results,
       totalCount: _int(dto, 'totalCount'),
       elapsedMs: _int(dto, 'elapsedMs'),
+      pageIndex: _optionalInt(dto, 'pageIndex') ?? 0,
     );
     final pageCount = _int(dto, 'pageCount');
     if (pageCount != event.pageCount) {

@@ -11,6 +11,7 @@ import 'package:findora/core/locations/selected_location_reducers.dart';
 import 'package:findora/core/search/search_evaluator.dart';
 import 'package:findora/core/search/search_matcher.dart';
 import 'package:findora/features/ai/domain/ai_services.dart';
+import 'package:findora/features/ai/domain/ai_credential_store.dart';
 import 'package:findora/core/di/providers.dart';
 import 'package:findora/features/search/domain/index_cache_repository.dart';
 import 'package:findora/features/search/domain/persisted_index_snapshot.dart';
@@ -47,6 +48,7 @@ final class AppController extends Notifier<FindoraState> {
   Future<void>? _initialization;
   Future<void> _persistenceQueue = Future<void>.value();
   late final IndexCacheRepository _cacheRepository;
+  late final AiCredentialStore _aiCredentialStore;
   bool _isDisposed = false;
   FileSearchQuery? _activeSqlQuery;
 
@@ -55,6 +57,7 @@ final class AppController extends Notifier<FindoraState> {
     _worker = ref.watch(indexSearchWorkerProvider);
     _naturalLanguageParser = ref.watch(naturalLanguageQueryParserProvider);
     _cacheRepository = ref.watch(indexCacheRepositoryProvider);
+    _aiCredentialStore = ref.watch(aiCredentialStoreProvider);
     _eventSubscription = _worker.events.listen(
       _onWorkerEvent,
       onError: (_, __) =>
@@ -82,6 +85,11 @@ final class AppController extends Notifier<FindoraState> {
     }
     if (_isDisposed) return;
 
+    final preferences = await _loadSearchPreferences(
+      snapshot.searchPreferences,
+    );
+    if (_isDisposed) return;
+
     _acceptedPartitions
       ..clear()
       ..addAll(snapshot.partitions);
@@ -93,7 +101,7 @@ final class AppController extends Notifier<FindoraState> {
       selectedRootPaths: snapshot.selectedRootPaths,
       fileRecordCount: snapshot.fileRecordCount,
       indexSettings: snapshot.settings,
-      preferences: snapshot.searchPreferences,
+      preferences: preferences,
       indexState: IndexState(
         status: hasCompletedIndex
             ? snapshot.accessFailures.isEmpty
@@ -124,6 +132,53 @@ final class AppController extends Notifier<FindoraState> {
     if (!_isDisposed) {
       state = state.copyWith(isInitializing: false);
     }
+  }
+
+  Future<SearchPreferences> _loadSearchPreferences(
+    SearchPreferences persisted,
+  ) async {
+    final legacyApiKey = persisted.cloudApiKey.trim();
+    String? secureApiKey;
+    try {
+      secureApiKey = await _aiCredentialStore.readApiKey();
+    } on Object {
+      // Keep legacy data usable if the platform credential service is
+      // unavailable. It will be retried during the next application start.
+      return persisted;
+    }
+
+    if (secureApiKey != null) {
+      if (legacyApiKey.isNotEmpty) {
+        try {
+          await _cacheRepository.saveSearchPreferences(
+            persisted.copyWith(cloudApiKey: ''),
+          );
+        } on Object {
+          // The secure value is authoritative even if legacy cleanup fails.
+        }
+      }
+      return persisted.copyWith(cloudApiKey: secureApiKey);
+    }
+
+    if (legacyApiKey.isEmpty) {
+      return persisted.copyWith(cloudApiKey: '');
+    }
+
+    try {
+      await _aiCredentialStore.writeApiKey(legacyApiKey);
+    } on Object {
+      // Keep the legacy value usable if migration cannot reach the keyring.
+      return persisted;
+    }
+
+    try {
+      await _cacheRepository.saveSearchPreferences(
+        persisted.copyWith(cloudApiKey: ''),
+      );
+    } on Object {
+      // The next launch can retry removing the legacy database value.
+    }
+    return persisted.copyWith(cloudApiKey: legacyApiKey);
   }
 
   Future<void> _restoreIndexInChunks(PersistedIndexSnapshot snapshot) async {
@@ -327,9 +382,8 @@ final class AppController extends Notifier<FindoraState> {
 
   void _persistSnapshot(PersistedIndexSnapshot snapshot) {
     unawaited(
-      _enqueuePersistence(
-        () => _cacheRepository.saveCompletedIndex(snapshot),
-      ).catchError((Object _) {}),
+      _enqueuePersistence(() => _cacheRepository.saveCompletedIndex(snapshot))
+          .catchError((Object _) {}),
     );
   }
 
@@ -388,13 +442,31 @@ final class AppController extends Notifier<FindoraState> {
     required String apiKey,
     required String baseUrl,
     required String model,
-  }) => updateSearchPreferences(
-    state.preferences.copyWith(
-      cloudApiKey: apiKey.trim(),
-      cloudBaseUrl: baseUrl.trim(),
-      cloudModel: model.trim(),
-    ),
-  );
+  }) async {
+    await _waitUntilInitialized();
+    if (_isDisposed) return;
+
+    final normalizedApiKey = apiKey.trim();
+    try {
+      if (normalizedApiKey.isEmpty) {
+        await _aiCredentialStore.deleteApiKey();
+      } else {
+        await _aiCredentialStore.writeApiKey(normalizedApiKey);
+      }
+    } on Object {
+      // Do not claim the credential was saved when the platform keyring is
+      // unavailable. The existing in-memory and persisted state stays intact.
+      return;
+    }
+
+    await updateSearchPreferences(
+      state.preferences.copyWith(
+        cloudApiKey: normalizedApiKey,
+        cloudBaseUrl: baseUrl.trim(),
+        cloudModel: model.trim(),
+      ),
+    );
+  }
 
   /// Opens the native folder chooser and atomically admits one accessible root.
   ///
@@ -660,29 +732,34 @@ final class AppController extends Notifier<FindoraState> {
     }
 
     final pageIndex = state.currentPageIndex.clamp(0, pageCount - 1).toInt();
-    if (_activeSqlQuery != null) {
-      return ResultsPageViewModel(
-        pageIndex: pageIndex,
-        pageCount: pageCount,
-        totalCount: totalCount,
-        results: state.orderedResults,
-      );
-    }
-
-    final start = pageIndex * SearchEvaluator.resultsPerPage;
-    final end = (start + SearchEvaluator.resultsPerPage)
-        .clamp(start, state.orderedResults.length)
-        .toInt();
     return ResultsPageViewModel(
       pageIndex: pageIndex,
       pageCount: pageCount,
       totalCount: totalCount,
-      results: state.orderedResults.sublist(start, end),
+      results: state.orderedResults,
     );
   }
 
+  /// Requests a new page from the worker without retaining every match in UI
+  /// state. A new request ID prevents an older page response from winning.
+  void _requestWorkerPage(int pageIndex) {
+    final requestId = ++_latestSearchRequestId;
+    final previous = state.searchState;
+    state = state.copyWith(
+      currentPageIndex: pageIndex,
+      selectedResultId: null,
+      searchState: SearchState(
+        requestId: requestId,
+        status: SearchStatus.waiting,
+        elapsedMs: previous.elapsedMs,
+        totalCount: previous.totalCount,
+      ),
+    );
+    unawaited(_dispatchSearch(requestId, state.query, pageIndex: pageIndex));
+  }
+
   /// Selects an existing page. Structured searches fetch only the requested
-  /// page from SQLite; worker searches slice the complete in-memory result set.
+  /// page from SQLite; worker searches ask the isolate for one page at a time.
   Future<void> selectPage(int pageIndex) async {
     final currentPage = selectedPage;
     if (currentPage.pageCount == 0 ||
@@ -693,7 +770,11 @@ final class AppController extends Notifier<FindoraState> {
     }
 
     final sqlQuery = _activeSqlQuery;
-    if (sqlQuery == null || sqlQuery.limitSpecified) {
+    if (sqlQuery == null) {
+      _requestWorkerPage(pageIndex);
+      return;
+    }
+    if (sqlQuery.limitSpecified) {
       _setSelectedPage(pageIndex);
       return;
     }
@@ -868,7 +949,11 @@ final class AppController extends Notifier<FindoraState> {
     });
   }
 
-  Future<void> _dispatchSearch(int requestId, String query) async {
+  Future<void> _dispatchSearch(
+    int requestId,
+    String query, {
+    int pageIndex = 0,
+  }) async {
     if (_isDisposed ||
         requestId != _latestSearchRequestId ||
         query != state.query) {
@@ -928,6 +1013,7 @@ final class AppController extends Notifier<FindoraState> {
           requestId: requestId,
           indexGeneration: _indexGeneration,
           query: query,
+          pageIndex: pageIndex,
         ),
       );
     } on Object catch (_) {
@@ -1182,7 +1268,7 @@ final class AppController extends Notifier<FindoraState> {
     }
     state = state.copyWith(
       orderedResults: event.orderedResults,
-      currentPageIndex: 0,
+      currentPageIndex: event.pageIndex,
       selectedResultId: null,
       searchState: SearchState(
         requestId: event.requestId,

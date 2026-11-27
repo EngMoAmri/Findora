@@ -214,6 +214,8 @@ final class _WorkerRuntime {
   final ReceivePort _commandReceiver = ReceivePort();
   final Map<String, RootIndexPartition> _partitions =
       <String, RootIndexPartition>{};
+  final Map<String, Map<String, FileRecord>> _restoringRecordsByRoot =
+      <String, Map<String, FileRecord>>{};
   final Map<int, _PendingIndexRun> _pendingIndexRuns =
       <int, _PendingIndexRun>{};
   _PendingRefreshRun? _pendingRefreshRun;
@@ -272,27 +274,36 @@ final class _WorkerRuntime {
         _pendingIndexRuns.clear();
       }
       _partitions.clear();
+      _restoringRecordsByRoot.clear();
       _indexGeneration = command.indexGeneration;
     } else if (_indexGeneration != command.indexGeneration) {
       return;
     }
 
     for (final entry in command.partitions.entries) {
-      final existing = _partitions[entry.key];
-      if (command.append && existing != null) {
-        _partitions[entry.key] = RootIndexPartition(
-          rootPath: entry.value.rootPath,
-          recordsByAbsolutePath: <String, FileRecord>{
-            ...existing.recordsByAbsolutePath,
-            ...entry.value.recordsByAbsolutePath,
-          },
-        );
-      } else {
-        _partitions[entry.key] = entry.value;
-      }
+      final records = _restoringRecordsByRoot.putIfAbsent(
+        entry.key,
+        () => <String, FileRecord>{},
+      );
+      records.addAll(entry.value.recordsByAbsolutePath);
     }
 
     if (!command.isFinal) return;
+
+    _partitions
+      ..clear()
+      ..addAll(
+        _restoringRecordsByRoot.map(
+          (rootPath, records) => MapEntry<String, RootIndexPartition>(
+            rootPath,
+            RootIndexPartition(
+              rootPath: rootPath,
+              recordsByAbsolutePath: records,
+            ),
+          ),
+        ),
+      );
+    _restoringRecordsByRoot.clear();
     final recordCount = _partitions.values.fold<int>(
       0,
       (count, partition) => count + partition.recordsByAbsolutePath.length,
@@ -851,14 +862,16 @@ final class _WorkerRuntime {
             ),
             command.structuredQuery!,
           );
+    final page = evaluation.page(command.pageIndex);
     stopwatch.stop();
 
     _sendEvent(
       SearchCompletedEvent(
         requestId: command.requestId,
         indexGeneration: command.indexGeneration,
-        orderedResults: evaluation.orderedResults,
+        orderedResults: page.results,
         totalCount: evaluation.totalCount,
+        pageIndex: command.pageIndex,
         elapsedMs: stopwatch.elapsedMilliseconds,
       ),
     );

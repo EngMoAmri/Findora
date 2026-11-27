@@ -8,6 +8,8 @@ import 'package:findora/core/database/findora_database.dart';
 import 'package:findora/core/services/application_services.dart';
 import 'package:findora/features/file_actions/data/native_file_action_service.dart';
 import 'package:findora/features/ai/data/openai_compatible_query_parser.dart';
+import 'package:findora/features/ai/data/secure_ai_credential_store.dart';
+import 'package:findora/features/ai/domain/ai_credential_store.dart';
 import 'package:findora/features/ai/domain/ai_services.dart';
 import 'package:findora/features/indexing/data/isolate_index_search_worker.dart';
 import 'package:findora/features/locations/data/native_location_service.dart';
@@ -62,6 +64,10 @@ final fileSystemProvider = Provider<FileSystem>(
 
 final fileChangeWatcherProvider = Provider<FileChangeWatcher>(
   (ref) => const NativeFileChangeWatcher(),
+);
+
+final aiCredentialStoreProvider = Provider<AiCredentialStore>(
+  (ref) => SecureAiCredentialStore(),
 );
 
 final naturalLanguageQueryParserProvider = Provider<NaturalLanguageQueryParser>(

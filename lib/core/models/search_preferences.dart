@@ -47,10 +47,13 @@ final class SearchPreferences {
     cloudModel: cloudModel ?? this.cloudModel,
   );
 
+  /// Converts non-secret search preferences to persistence data.
+  ///
+  /// The API key is accepted when reading legacy data for migration, but is
+  /// intentionally excluded from newly written JSON.
   Map<String, Object?> toDto() => <String, Object?>{
     'categories': categories.map((category) => category.toDto()).toList(),
     'naturalLanguageSearchEnabled': naturalLanguageSearchEnabled,
-    'cloudApiKey': cloudApiKey,
     'cloudBaseUrl': cloudBaseUrl,
     'cloudModel': cloudModel,
   };

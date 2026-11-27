@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:watcher/watcher.dart';
 
 import 'package:findora/features/search/view/app_controller.dart';
+import 'package:findora/features/ai/domain/ai_credential_store.dart';
 import 'package:findora/core/di/providers.dart';
 import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/core/protocol/worker_protocol.dart';
@@ -89,56 +90,50 @@ void main() {
       },
     );
 
-    test(
-      'cancels active work and removes selected-root records before worker acknowledgement',
-      () async {
-        final worker = _FakeWorker();
-        final container = _container(
-          worker: worker,
-          locationService: _FakeLocationService(
-            choice: const LocationChoice.directory('/documents'),
-          ),
-        );
-        addTearDown(container.dispose);
-        final controller = container.read(appControllerProvider.notifier);
-        await Future<void>.delayed(Duration.zero);
+    test('cancels active work and removes selected-root records before worker acknowledgement', () async {
+      final worker = _FakeWorker();
+      final container = _container(
+        worker: worker,
+        locationService: _FakeLocationService(
+          choice: const LocationChoice.directory('/documents'),
+        ),
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(appControllerProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
 
-        await controller.selectLocations();
-        await controller.reindex();
-        final record = _record('/documents/report.txt');
-        worker.emit(
-          IndexCompletedEvent(
-            runId: 1,
-            partitions: <String, RootIndexPartition>{
-              '/documents': RootIndexPartition(
-                rootPath: '/documents',
-                recordsByAbsolutePath: <String, FileRecord>{record.id: record},
-              ),
-            },
-            accessFailures: const <AccessFailure>[],
-            elapsedMs: 1,
-          ),
-        );
-        await controller.reindex();
-        await controller.removeLocation('/documents');
+      await controller.selectLocations();
+      await controller.reindex();
+      final record = _record('/documents/report.txt');
+      worker.emit(
+        IndexCompletedEvent(
+          runId: 1,
+          partitions: <String, RootIndexPartition>{
+            '/documents': RootIndexPartition(
+              rootPath: '/documents',
+              recordsByAbsolutePath: <String, FileRecord>{record.id: record},
+            ),
+          },
+          accessFailures: const <AccessFailure>[],
+          elapsedMs: 1,
+        ),
+      );
+      await controller.reindex();
+      await controller.removeLocation('/documents');
 
-        expect(
-          container.read(appControllerProvider).selectedRootPaths,
-          isEmpty,
-        );
-        expect(container.read(appControllerProvider).fileRecordCount, 0);
-        expect(
-          worker.commands.whereType<CancelIndexCommand>().map(
-            (command) => command.runId,
-          ),
-          contains(2),
-        );
-        expect(
-          worker.commands.whereType<RemoveRootCommand>().single.rootPath,
-          '/documents',
-        );
-      },
-    );
+      expect(container.read(appControllerProvider).selectedRootPaths, isEmpty);
+      expect(container.read(appControllerProvider).fileRecordCount, 0);
+      expect(
+        worker.commands.whereType<CancelIndexCommand>().map(
+          (command) => command.runId,
+        ),
+        contains(2),
+      );
+      expect(
+        worker.commands.whereType<RemoveRootCommand>().single.rootPath,
+        '/documents',
+      );
+    });
 
     test(
       'keeps accepted index when location, worker, and action errors occur',
@@ -221,6 +216,35 @@ void main() {
 
       expect(worker.commands.whereType<RefreshIndexCommand>(), hasLength(1));
     });
+
+    test('stores cloud AI credentials outside SQLite', () async {
+      final worker = _FakeWorker();
+      final credentialStore = _FakeAiCredentialStore();
+      final container = _container(
+        worker: worker,
+        locationService: _FakeLocationService(),
+        aiCredentialStore: credentialStore,
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(appControllerProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      await controller.updateCloudAiSettings(
+        apiKey: 'secret-api-key',
+        baseUrl: 'https://example.test/v1',
+        model: 'test-model',
+      );
+
+      expect(credentialStore.apiKey, 'secret-api-key');
+      final preferences = await container
+          .read(indexCacheRepositoryProvider)
+          .load();
+      expect(preferences.searchPreferences.cloudApiKey, isEmpty);
+      expect(
+        preferences.searchPreferences.cloudBaseUrl,
+        'https://example.test/v1',
+      );
+    });
   });
   _task64Tests();
 }
@@ -230,9 +254,13 @@ ProviderContainer _container({
   required _FakeLocationService locationService,
   _FakeFileActionService? fileActionService,
   FileChangeWatcher? fileChangeWatcher,
+  AiCredentialStore? aiCredentialStore,
 }) => ProviderContainer(
   overrides: [
     indexSearchWorkerProvider.overrideWithValue(worker),
+    aiCredentialStoreProvider.overrideWithValue(
+      aiCredentialStore ?? _FakeAiCredentialStore(),
+    ),
     locationServiceProvider.overrideWithValue(locationService),
     fileActionServiceProvider.overrideWithValue(
       fileActionService ?? _FakeFileActionService(),
@@ -255,6 +283,23 @@ FileRecord _record(String path) => FileRecord(
   sizeBytes: 5,
   modifiedAtEpochMs: 0,
 );
+
+class _FakeAiCredentialStore implements AiCredentialStore {
+  String? apiKey;
+
+  @override
+  Future<String?> readApiKey() async => apiKey;
+
+  @override
+  Future<void> writeApiKey(String apiKey) async {
+    this.apiKey = apiKey;
+  }
+
+  @override
+  Future<void> deleteApiKey() async {
+    apiKey = null;
+  }
+}
 
 class _FakeWorker implements IndexSearchWorker {
   final StreamController<WorkerEvent> _events =
@@ -447,31 +492,46 @@ void _task64Tests() {
       101,
       (index) => _result('/documents/report-$index.txt'),
     );
+    final firstPage = results.sublist(0, 100);
+    final secondPage = results.sublist(100);
     worker.emit(
       SearchCompletedEvent(
         requestId: 1,
         indexGeneration: 0,
-        orderedResults: results,
+        orderedResults: firstPage,
         totalCount: results.length,
         elapsedMs: 1,
+        pageIndex: 0,
       ),
     );
 
-    controller.selectResult(results[0].record.id);
-    controller.selectResult(results[100].record.id);
+    controller.selectResult(firstPage[0].record.id);
+    controller.selectResult(secondPage[0].record.id);
     expect(
       container.read(appControllerProvider).selectedResultId,
-      results[0].record.id,
+      firstPage[0].record.id,
     );
-    controller.selectPage(1);
-    expect(controller.selectedPage.results, <SearchResult>[results[100]]);
+    await controller.selectPage(1);
+    final pageCommand = worker.commands.whereType<SearchCommand>().last;
+    expect(pageCommand.pageIndex, 1);
+    worker.emit(
+      SearchCompletedEvent(
+        requestId: pageCommand.requestId,
+        indexGeneration: pageCommand.indexGeneration,
+        orderedResults: secondPage,
+        totalCount: results.length,
+        elapsedMs: 1,
+        pageIndex: 1,
+      ),
+    );
+    expect(controller.selectedPage.results, <SearchResult>[secondPage[0]]);
     expect(container.read(appControllerProvider).selectedResultId, isNull);
-    controller.selectResult(results[100].record.id);
-    controller.selectPage(2);
+    controller.selectResult(secondPage[0].record.id);
+    await controller.selectPage(2);
     expect(container.read(appControllerProvider).currentPageIndex, 1);
     expect(
       container.read(appControllerProvider).selectedResultId,
-      results[100].record.id,
+      secondPage[0].record.id,
     );
   });
 

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:material_ui/material_ui.dart';
 import 'package:openai_dart/openai_dart.dart';
 
 import 'package:findora/core/models/domain_models.dart';
@@ -57,7 +58,7 @@ final class OpenAiCompatibleQueryParser implements NaturalLanguageQueryParser {
 
     final categories = preferences.categories;
     final schema = _schemaFor(categories);
-    print(
+    debugPrint(
       '===> cloud search start model=${configuration.model} '
       'baseUrl=${configuration.baseUrl}',
     );
@@ -73,7 +74,7 @@ final class OpenAiCompatibleQueryParser implements NaturalLanguageQueryParser {
     } catch (error) {
       throw CloudAiRequestException(_readableCloudError(error));
     }
-    print('===> response text $raw');
+    debugPrint('===> response text $raw');
 
     try {
       final decoded = _decodeStructuredJson(raw);
@@ -89,7 +90,7 @@ final class OpenAiCompatibleQueryParser implements NaturalLanguageQueryParser {
         clock: clock,
       );
     } on Object catch (error) {
-      print("===> Cloud AI returned an invalid search response: $error");
+      debugPrint("===> Cloud AI returned an invalid search response: $error");
       if (error is FormatException &&
           error.message.toLowerCase().contains('unexpected end')) {
         throw const CloudAiResponseException(
@@ -294,7 +295,7 @@ Future<String> _requestWithOpenAiDart({
       ),
     );
     final output = response.text ?? '';
-    print('===> response $output');
+    debugPrint('===> response $output');
     if (output.trim().isEmpty) {
       throw const CloudAiResponseException(
         'Cloud AI did not complete a structured response.',
@@ -304,7 +305,7 @@ Future<String> _requestWithOpenAiDart({
   } on CloudAiResponseException {
     rethrow;
   } catch (error) {
-    print('===> cloud request error $error');
+    debugPrint('===> cloud request error $error');
     throw CloudAiRequestException(_readableCloudError(error));
   } finally {
     client.close();

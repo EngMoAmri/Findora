@@ -49,6 +49,7 @@ dependencies:
   openai_dart: ^13.0.0
   pluto_grid: ^8.1.0
   file_icon: ^1.0.0
+  flutter_secure_storage: ^11.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

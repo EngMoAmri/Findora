@@ -23,7 +23,18 @@ Use **Tools → AI settings** to configure the OpenAI-compatible provider:
 - API base URL, defaulting to `https://api.openai.com/v1`
 - Model name, defaulting to `gpt-4o-mini`
 
-The API key is stored in Findora's local preferences. Use a credential with only the access required for this feature.
+The API key is stored in the operating system's secure credential store. On
+Linux, Findora requires `libsecret` and an available Secret Service provider
+such as GNOME Keyring or KWallet:
+
+```bash
+sudo apt install libsecret-1-0 libsecret-1-dev
+```
+
+Existing API keys from older Findora versions are migrated from local
+preferences into secure storage on the next launch. The key is then removed
+from the local database. Use a credential with only the access required for
+this feature.
 
 ## Development
 

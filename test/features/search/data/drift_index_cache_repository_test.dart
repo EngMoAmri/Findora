@@ -74,6 +74,25 @@ void main() {
     expect(restored.fileRecordCount, 1);
   });
 
+  test('does not persist the cloud AI API key in SQLite', () async {
+    await repository.saveSearchPreferences(
+      models.SearchPreferences(
+        cloudApiKey: 'secret-api-key',
+        cloudBaseUrl: 'https://example.test/v1',
+        cloudModel: 'test-model',
+      ),
+    );
+
+    final rows = await database.select(database.indexMetadata).get();
+    final stored = rows.singleWhere((row) => row.key == 'searchPreferences');
+    expect(stored.value, isNot(contains('secret-api-key')));
+
+    final restored = await repository.load();
+    expect(restored.searchPreferences.cloudApiKey, isEmpty);
+    expect(restored.searchPreferences.cloudBaseUrl, 'https://example.test/v1');
+    expect(restored.searchPreferences.cloudModel, 'test-model');
+  });
+
   test('removes a root and its dependent records', () async {
     const root = '/tmp/findora';
     await repository.saveSelectedLocations(

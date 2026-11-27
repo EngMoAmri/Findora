@@ -2,8 +2,8 @@ import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/core/search/search_matcher.dart';
 
 /// The worker-side result of validating, matching, ordering, and paginating a
-/// query. [orderedResults] includes every match; a displayed page is derived
-/// only when requested so no result is lost after the first 100 rows.
+/// query. The worker keeps the complete evaluation briefly to preserve exact
+/// ordering and counts, while callers receive only the requested page.
 final class SearchEvaluation {
   SearchEvaluation({
     required this.queryValidation,
@@ -188,13 +188,11 @@ final class SearchEvaluator {
       StructuredSearchSort.relevance => 0,
     };
     if (comparison != 0) return comparison;
-    comparison = caseFold(
-      left.record.name,
-    ).compareTo(caseFold(right.record.name));
+    comparison = caseFold(left.record.name)
+        .compareTo(caseFold(right.record.name));
     if (comparison != 0) return comparison;
-    comparison = caseFold(
-      left.record.directoryPath,
-    ).compareTo(caseFold(right.record.directoryPath));
+    comparison = caseFold(left.record.directoryPath)
+        .compareTo(caseFold(right.record.directoryPath));
     if (comparison != 0) return comparison;
     return left.record.absolutePath.compareTo(right.record.absolutePath);
   }

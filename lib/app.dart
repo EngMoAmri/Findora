@@ -7,11 +7,8 @@ import 'package:window_manager/window_manager.dart';
 import 'package:findora/core/di/providers.dart';
 import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/core/theme/findora_theme.dart';
-import 'package:findora/features/locations/view/findora_locations_page.dart';
 import 'package:findora/features/search/view/app_controller.dart';
 import 'package:findora/features/search/view/findora_ai_settings_page.dart';
-import 'package:findora/features/search/view/findora_file_categories_settings_page.dart';
-import 'package:findora/features/search/view/findora_failures_page.dart';
 import 'package:findora/features/search/view/findora_help_page.dart';
 import 'package:findora/features/search/view/findora_index_settings_page.dart';
 import 'package:findora/features/search/view/findora_search_page.dart';
@@ -39,15 +36,7 @@ class FindoraApp extends ConsumerWidget {
   }
 }
 
-enum _ShellPage {
-  search,
-  locations,
-  failures,
-  indexSettings,
-  fileCategories,
-  cloudAiSettings,
-  help,
-}
+enum _ShellPage { search, indexSettings, cloudAiSettings, help }
 
 class FindoraShell extends ConsumerStatefulWidget {
   const FindoraShell({super.key});
@@ -135,19 +124,15 @@ class _FindoraShellState extends ConsumerState<FindoraShell> {
                       ? () => controller.setQuery('')
                       : null,
                   onExitPressed: searchPage ? _closeWindow : null,
-                  onLocationsPressed: () => _showPage(_ShellPage.locations),
-                  onFailuresPressed: () => _showPage(_ShellPage.failures),
                   onIndexSettingsPressed: () =>
                       _showPage(_ShellPage.indexSettings),
-                  onFileCategoriesPressed: () =>
-                      _showPage(_ShellPage.fileCategories),
                   onCloudAiSettingsPressed: () =>
                       _showPage(_ShellPage.cloudAiSettings),
                   onHelpPressed: () => _showPage(_ShellPage.help),
                   onReindexPressed: controller.reindex,
                 ),
                 Expanded(child: _buildPage(state)),
-                FindoraFooter(state: state),
+                FindoraFooter(state: state, onReindex: controller.reindex),
               ],
             ),
           ),
@@ -157,36 +142,13 @@ class _FindoraShellState extends ConsumerState<FindoraShell> {
   }
 
   Widget _buildPage(FindoraState state) {
-    final controller = ref.read(appControllerProvider.notifier);
     return switch (_page) {
       _ShellPage.search => FindoraSearchPage(
-        onOpenLocations: () => _showPage(_ShellPage.locations),
-      ),
-      _ShellPage.locations => Padding(
-        padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
-        child: LocationsView(
-          state: state,
-          onBack: () => _showPage(_ShellPage.search),
-          onAddLocation: controller.selectLocations,
-          onRemoveLocation: controller.removeLocation,
-        ),
-      ),
-      _ShellPage.failures => Padding(
-        padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
-        child: FailuresView(
-          state: state,
-          onBack: () => _showPage(_ShellPage.search),
-        ),
+        onOpenLocations: () => _showPage(_ShellPage.indexSettings),
       ),
       _ShellPage.indexSettings => Padding(
         padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
         child: IndexSettingsView(onBack: () => _showPage(_ShellPage.search)),
-      ),
-      _ShellPage.fileCategories => Padding(
-        padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
-        child: FileCategoriesSettingsView(
-          onBack: () => _showPage(_ShellPage.search),
-        ),
       ),
       _ShellPage.cloudAiSettings => Padding(
         padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),

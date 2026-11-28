@@ -7,7 +7,7 @@ import 'package:findora/features/search/view/app_controller.dart';
 import 'package:findora/features/search/view/widgets/footer.dart';
 import 'package:findora/features/search/view/widgets/header.dart';
 
-/// Allows users to reduce indexing work by excluding known generated content.
+/// Keeps locations, indexing rules, and access failures in one place.
 class IndexSettingsView extends ConsumerStatefulWidget {
   const IndexSettingsView({this.onBack, super.key});
 
@@ -88,17 +88,21 @@ class _IndexSettingsViewState extends ConsumerState<IndexSettingsView> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appControllerProvider);
+    final controller = ref.read(appControllerProvider.notifier);
     if (!_hasLoadedSettings && !state.isInitializing) {
       _syncFromSettings(state.indexSettings);
     }
 
     return _SettingsContent(
+      state: state,
       directoriesController: _directoriesController,
       extensionsController: _extensionsController,
       skipHiddenFiles: _skipHiddenFiles,
       skipHiddenDirectories: _skipHiddenDirectories,
       saving: _saving,
       onBack: widget.onBack,
+      onAddLocation: controller.selectLocations,
+      onRemoveLocation: controller.removeLocation,
       onSkipHiddenFilesChanged: (value) => setState(() {
         _skipHiddenFiles = value;
         _dirty = true;
@@ -136,8 +140,6 @@ class FindoraIndexSettingsPage extends ConsumerWidget {
               FindoraHeader(
                 selectedSection: FindoraHeaderSection.tools,
                 onFilePressed: () => Navigator.of(context).pop(),
-                onLocationsPressed: () {},
-                onFailuresPressed: () {},
                 onIndexSettingsPressed: () {},
                 onReindexPressed: controller.reindex,
               ),
@@ -149,7 +151,7 @@ class FindoraIndexSettingsPage extends ConsumerWidget {
                   ),
                 ),
               ),
-              FindoraFooter(state: state),
+              FindoraFooter(state: state, onReindex: controller.reindex),
             ],
           ),
         ),
@@ -160,12 +162,15 @@ class FindoraIndexSettingsPage extends ConsumerWidget {
 
 class _SettingsContent extends StatelessWidget {
   const _SettingsContent({
+    required this.state,
     required this.directoriesController,
     required this.extensionsController,
     required this.skipHiddenFiles,
     required this.skipHiddenDirectories,
     required this.saving,
     this.onBack,
+    required this.onAddLocation,
+    required this.onRemoveLocation,
     required this.onSkipHiddenFilesChanged,
     required this.onSkipHiddenDirectoriesChanged,
     required this.onChanged,
@@ -173,12 +178,15 @@ class _SettingsContent extends StatelessWidget {
     required this.onSave,
   });
 
+  final FindoraState state;
   final TextEditingController directoriesController;
   final TextEditingController extensionsController;
   final bool skipHiddenFiles;
   final bool skipHiddenDirectories;
   final bool saving;
   final VoidCallback? onBack;
+  final VoidCallback onAddLocation;
+  final Future<void> Function(String path) onRemoveLocation;
   final ValueChanged<bool> onSkipHiddenFilesChanged;
   final ValueChanged<bool> onSkipHiddenDirectoriesChanged;
   final VoidCallback onChanged;
@@ -219,7 +227,7 @@ class _SettingsContent extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           const Text(
-            'Skip generated and temporary content to reduce indexing time.',
+            'Manage locations, indexing rules, and paths that need attention.',
             style: TextStyle(color: FindoraColors.muted),
           ),
           const SizedBox(height: 16),
@@ -228,6 +236,71 @@ class _SettingsContent extends StatelessWidget {
               color: Colors.transparent,
               child: ListView(
                 children: <Widget>[
+                  _SectionHeading(
+                    title: 'Locations',
+                    description: 'Choose the folders Findora should include when indexing.',
+                    trailing: ElevatedButton.icon(
+                      key: const Key('add-location-control'),
+                      onPressed: onAddLocation,
+                      icon: const Icon(Icons.folder_open_rounded),
+                      label: const Text('Add location'),
+                    ),
+                  ),
+                  if (state.locationError != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0x332A0B18),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: FindoraColors.orange),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          const Icon(
+                            Icons.warning_amber_rounded,
+                            color: FindoraColors.orange,
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(child: Text(state.locationError!)),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Text(
+                    '${state.selectedRootPaths.length} selected location${state.selectedRootPaths.length == 1 ? '' : 's'}',
+                    style: const TextStyle(
+                      color: FindoraColors.lavender,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 9),
+                  Container(
+                    key: const Key('selected-locations-list'),
+                    child: state.selectedRootPaths.isEmpty
+                        ? const _EmptyLocations()
+                        : Column(
+                            children: state.selectedRootPaths
+                                .map(
+                                  (path) => Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: _LocationRow(
+                                      path: path,
+                                      onRemove: () => onRemoveLocation(path),
+                                    ),
+                                  ),
+                                )
+                                .toList(growable: false),
+                          ),
+                  ),
+                  const _SectionDivider(),
+                  const _SectionHeading(
+                    title: 'Indexing rules',
+                    description: 'Skip generated and temporary content to reduce indexing time.',
+                  ),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     value: skipHiddenDirectories,
@@ -269,6 +342,22 @@ class _SettingsContent extends StatelessWidget {
                       prefixIcon: Icon(Icons.description_outlined),
                     ),
                   ),
+                  const _SectionDivider(),
+                  _SectionHeading(
+                    title: 'Index failures',
+                    description: state.indexState.accessFailures.isEmpty
+                        ? 'No access failures were reported by the indexer.'
+                        : 'These paths could not be read during the last index run.',
+                  ),
+                  if (state.indexState.accessFailures.isEmpty)
+                    const _NoFailures()
+                  else
+                    ...state.indexState.accessFailures.map(
+                      (failure) => Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: _FailureRow(failure: failure),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -295,6 +384,207 @@ class _SettingsContent extends StatelessWidget {
                 label: Text(saving ? 'Applying…' : 'Save and reindex'),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({
+    required this.title,
+    required this.description,
+    this.trailing,
+  });
+
+  final String title;
+  final String description;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          title,
+          style: const TextStyle(
+            color: FindoraColors.cream,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(description, style: const TextStyle(color: FindoraColors.muted)),
+      ],
+    );
+    if (trailing == null) return heading;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Expanded(child: heading),
+        const SizedBox(width: 12),
+        trailing!,
+      ],
+    );
+  }
+}
+
+class _SectionDivider extends StatelessWidget {
+  const _SectionDivider();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.symmetric(vertical: 18),
+    child: Divider(color: FindoraColors.line),
+  );
+}
+
+class _LocationRow extends StatelessWidget {
+  const _LocationRow({required this.path, required this.onRemove});
+
+  final String path;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 58),
+      padding: const EdgeInsets.only(left: 14, right: 7),
+      decoration: BoxDecoration(
+        color: FindoraColors.panel,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: FindoraColors.line),
+      ),
+      child: Row(
+        children: <Widget>[
+          const Icon(Icons.folder_rounded, color: FindoraColors.orangeSoft),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              path,
+              key: ValueKey<String>('location-path-$path'),
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: FindoraColors.cream),
+            ),
+          ),
+          IconButton(
+            key: ValueKey<String>('remove-location-$path'),
+            tooltip: 'Remove $path',
+            onPressed: onRemove,
+            icon: const Icon(Icons.delete_outline_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyLocations extends StatelessWidget {
+  const _EmptyLocations();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            Icons.folder_off_rounded,
+            color: FindoraColors.lavender,
+            size: 42,
+          ),
+          SizedBox(height: 10),
+          Text(
+            'No locations selected',
+            style: TextStyle(
+              color: FindoraColors.cream,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          SizedBox(height: 5),
+          Text(
+            'Add a folder to start indexing.',
+            style: TextStyle(color: FindoraColors.muted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FailureRow extends StatelessWidget {
+  const _FailureRow({required this.failure});
+
+  final AccessFailure failure;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: FindoraColors.panel,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: FindoraColors.line),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Icon(
+            Icons.warning_amber_rounded,
+            color: FindoraColors.orangeSoft,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  failure.path,
+                  key: ValueKey<String>('failure-path-${failure.path}'),
+                  style: const TextStyle(
+                    color: FindoraColors.cream,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  failure.message,
+                  style: const TextStyle(color: FindoraColors.muted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NoFailures extends StatelessWidget {
+  const _NoFailures();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 22),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Icon(
+            Icons.check_circle_outline_rounded,
+            color: FindoraColors.green,
+            size: 30,
+          ),
+          SizedBox(width: 10),
+          Text(
+            'Everything indexed successfully',
+            style: TextStyle(
+              color: FindoraColors.cream,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),

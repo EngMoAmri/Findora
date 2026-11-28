@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Findora
+Comment=Find files across selected folders
+Exec=findora
+TryExec=findora
+Icon=findora
+Terminal=false
+Categories=Utility;FileTools;
+StartupWMClass=com.findora.findora

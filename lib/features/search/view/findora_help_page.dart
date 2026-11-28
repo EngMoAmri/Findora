@@ -53,50 +53,42 @@ class HelpView extends StatelessWidget {
                 _HelpSection(
                   icon: Icons.search_rounded,
                   title: 'Search files',
-                  text:
-                      'Type a filename, extension, or folder name in the search box. Results update as you type.',
+                  text: 'Type a filename, extension, or folder name in the search box. Results update as you type.',
                 ),
                 _HelpSection(
                   icon: Icons.folder_open_rounded,
                   title: 'Choose locations',
-                  text:
-                      'Open Tools → Locations to add or remove folders from the index. Only selected folders and their accessible contents are searched.',
+                  text: 'Open Tools → Locations to add or remove folders from the index. Only selected folders and their accessible contents are searched.',
                 ),
                 _HelpSection(
                   icon: Icons.category_rounded,
                   title: 'Natural-language file categories',
-                  text:
-                      'Open Tools → File categories to define names such as images, videos, or documents and their extensions. Findora uses these categories when interpreting natural-language searches.',
+                  text: 'Open Tools → AI settings to define names such as images, videos, or documents and their extensions, and to configure the OpenAI-compatible provider. Findora uses these settings when interpreting natural-language searches.',
                 ),
                 _HelpSection(
                   icon: Icons.cloud_rounded,
                   title: 'Natural-language AI settings',
-                  text:
-                      'Open Tools → AI settings to configure the OpenAI-compatible provider. Findora uses this provider to interpret natural-language searches when Natural language mode is enabled.',
+                  text: 'Open Tools → AI settings to configure the OpenAI-compatible provider. Findora uses this provider to interpret natural-language searches when Natural language mode is enabled.',
                 ),
                 _HelpSection(
                   icon: Icons.tune_rounded,
                   title: 'Speed up indexing',
-                  text:
-                      'Open Tools → Index settings to skip hidden content, generated directories, caches, temporary files, and compiled artifacts. Saving settings starts a new index run.',
+                  text: 'Open Tools → Index settings to skip hidden content, generated directories, caches, temporary files, and compiled artifacts. Saving settings starts a new index run.',
                 ),
                 _HelpSection(
                   icon: Icons.sync_rounded,
                   title: 'Automatic updates',
-                  text:
-                      'Findora watches selected locations for file changes. Added, removed, renamed, and modified files are updated in batches without rescanning unrelated roots.',
+                  text: 'Findora watches selected locations for file changes. Added, removed, renamed, and modified files are updated in batches without rescanning unrelated roots.',
                 ),
                 _HelpSection(
                   icon: Icons.touch_app_rounded,
                   title: 'Work with a result',
-                  text:
-                      'Click a result to select it, double-click to open it, or right-click for Open, Reveal, and Copy path actions. The File menu contains the same actions for the selected result.',
+                  text: 'Click a result to select it, double-click to open it, or right-click for Open, Reveal, and Copy path actions. The File menu contains the same actions for the selected result.',
                 ),
                 _HelpSection(
                   icon: Icons.warning_amber_rounded,
                   title: 'Index failures',
-                  text:
-                      'Open Tools → Failures to view paths that could not be read during the last index run. Fix the access problem and reindex to try again.',
+                  text: 'Open Tools → Failures to view paths that could not be read during the last index run. Fix the access problem and reindex to try again.',
                 ),
               ],
             ),

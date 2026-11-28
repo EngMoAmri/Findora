@@ -37,16 +37,18 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('tools-navigation-control')));
     await tester.pump();
-    expect(find.byKey(const Key('tools-locations-control')), findsOneWidget);
-    expect(find.byKey(const Key('tools-failures-control')), findsOneWidget);
     expect(
       find.byKey(const Key('tools-index-settings-control')),
       findsOneWidget,
     );
     expect(find.byKey(const Key('tools-reindex-control')), findsOneWidget);
-    expect(find.text('Locations'), findsOneWidget);
-    expect(find.text('Failures'), findsOneWidget);
+    expect(
+      find.byKey(const Key('tools-file-categories-control')),
+      findsNothing,
+    );
+    expect(find.text('Index settings'), findsOneWidget);
     expect(find.text('Reindex'), findsOneWidget);
+    expect(find.byKey(const Key('quick-reindex-control')), findsOneWidget);
     expect(find.byKey(const Key('last-index-time')), findsOneWidget);
     expect(find.text('Search: 0 results in —'), findsOneWidget);
     expect(find.text('Page 0 of 0'), findsOneWidget);
@@ -79,7 +81,7 @@ void main() {
     );
   });
 
-  testWidgets('locations page returns to search with its back button', (
+  testWidgets('index settings contains locations and failures', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
@@ -95,10 +97,18 @@ void main() {
 
     await tester.tap(find.byKey(const Key('tools-navigation-control')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('tools-locations-control')));
+    await tester.tap(find.byKey(const Key('tools-index-settings-control')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('back-to-search-control')), findsOneWidget);
+    expect(find.byKey(const Key('add-location-control')), findsOneWidget);
+    expect(find.byKey(const Key('selected-locations-list')), findsOneWidget);
+    await tester.dragUntilVisible(
+      find.text('Index failures'),
+      find.byType(ListView),
+      const Offset(0, -300),
+    );
+    expect(find.text('Index failures'), findsOneWidget);
     await tester.tap(find.byKey(const Key('back-to-search-control')));
     await tester.pumpAndSettle();
     expect(find.byType(FindoraSearchPage), findsOneWidget);
@@ -129,6 +139,48 @@ void main() {
     );
   });
 
+  testWidgets('AI settings contains file categories', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          indexSearchWorkerProvider.overrideWithValue(_IdleWorker()),
+          aiCredentialStoreProvider.overrideWithValue(_IdleAiCredentialStore()),
+        ],
+        child: const FindoraApp(),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('tools-navigation-control')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tools-ai-settings-control')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('AI settings'), findsOneWidget);
+    await tester.dragUntilVisible(
+      find.text('File categories'),
+      find.byType(ListView),
+      const Offset(0, -300),
+    );
+    expect(find.text('File categories'), findsOneWidget);
+    await tester.dragUntilVisible(
+      find.byKey(const Key('add-file-category-control')),
+      find.byType(ListView),
+      const Offset(0, -300),
+    );
+    expect(find.byKey(const Key('add-file-category-control')), findsOneWidget);
+    await tester.dragUntilVisible(
+      find.byKey(const Key('save-file-categories-control')),
+      find.byType(ListView),
+      const Offset(0, -300),
+    );
+    expect(
+      find.byKey(const Key('save-file-categories-control')),
+      findsOneWidget,
+    );
+  });
   testWidgets('help instructions open from the Help navigation item', (
     WidgetTester tester,
   ) async {

@@ -45,6 +45,9 @@ class SearchToolbar extends StatelessWidget {
       onChanged: naturalLanguageEnabled
           ? controller.setQueryDraft
           : controller.setQuery,
+      onSubmitted: naturalLanguageEnabled
+          ? (_) => controller.submitSearch()
+          : null,
       decoration: const InputDecoration(
         hintText: 'Search files',
         prefixIcon: Icon(Icons.search, size: 31),

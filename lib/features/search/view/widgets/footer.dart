@@ -5,9 +5,14 @@ import 'package:findora/core/models/domain_models.dart';
 import 'package:findora/core/theme/findora_theme.dart';
 
 class FindoraFooter extends StatelessWidget {
-  const FindoraFooter({required this.state, super.key});
+  const FindoraFooter({
+    required this.state,
+    required this.onReindex,
+    super.key,
+  });
 
   final FindoraState state;
+  final VoidCallback onReindex;
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +67,24 @@ class FindoraFooter extends StatelessWidget {
                       ),
                     ),
                     const _FooterDivider(),
-                    _IndexSummary(indexState: indexState),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        _IndexSummary(indexState: indexState),
+                        IconButton(
+                          key: const Key('quick-reindex-control'),
+                          tooltip: 'Reindex now',
+                          onPressed: onReindex,
+                          icon: const Icon(Icons.sync_rounded),
+                          iconSize: 19,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                        ),
+                      ],
+                    ),
                     const _FooterDivider(),
                     _FooterItem(
                       icon: Icons.manage_search_rounded,

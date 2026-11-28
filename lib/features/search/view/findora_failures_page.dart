@@ -2,8 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:findora/core/models/domain_models.dart';
-import 'package:findora/features/locations/view/findora_locations_page.dart';
-import 'package:findora/features/search/view/findora_index_settings_page.dart';
 import 'package:findora/core/theme/findora_theme.dart';
 import 'package:findora/features/search/view/app_controller.dart';
 import 'package:findora/features/search/view/widgets/footer.dart';
@@ -33,21 +31,7 @@ class FindoraFailuresPage extends ConsumerWidget {
               FindoraHeader(
                 selectedSection: FindoraHeaderSection.tools,
                 onFilePressed: () => Navigator.of(context).pop(),
-                onLocationsPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const FindoraLocationsPage(),
-                    ),
-                  );
-                },
-                onFailuresPressed: () {},
-                onIndexSettingsPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const FindoraIndexSettingsPage(),
-                    ),
-                  );
-                },
+                onIndexSettingsPressed: () {},
                 onReindexPressed: controller.reindex,
               ),
               Expanded(
@@ -56,7 +40,7 @@ class FindoraFailuresPage extends ConsumerWidget {
                   child: FailuresView(state: state),
                 ),
               ),
-              FindoraFooter(state: state),
+              FindoraFooter(state: state, onReindex: controller.reindex),
             ],
           ),
         ),

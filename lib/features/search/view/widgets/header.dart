@@ -30,14 +30,7 @@ enum FindoraHeaderSection { file, tools, help }
 
 enum _FileMenuAction { open, reveal, copyPath, clearSearch, exit }
 
-enum _ToolMenuAction {
-  locations,
-  failures,
-  indexSettings,
-  fileCategories,
-  cloudAiSettings,
-  reindex,
-}
+enum _ToolMenuAction { indexSettings, cloudAiSettings, reindex }
 
 class FindoraHeader extends StatelessWidget {
   const FindoraHeader({
@@ -49,10 +42,7 @@ class FindoraHeader extends StatelessWidget {
     this.onClearSearchPressed,
     this.onExitPressed,
     this.hasSelectedFile = false,
-    this.onLocationsPressed,
-    this.onFailuresPressed,
     this.onIndexSettingsPressed,
-    this.onFileCategoriesPressed,
     this.onCloudAiSettingsPressed,
     this.onReindexPressed,
     this.onHelpPressed,
@@ -67,10 +57,7 @@ class FindoraHeader extends StatelessWidget {
   final VoidCallback? onClearSearchPressed;
   final VoidCallback? onExitPressed;
   final bool hasSelectedFile;
-  final VoidCallback? onLocationsPressed;
-  final VoidCallback? onFailuresPressed;
   final VoidCallback? onIndexSettingsPressed;
-  final VoidCallback? onFileCategoriesPressed;
   final VoidCallback? onCloudAiSettingsPressed;
   final VoidCallback? onReindexPressed;
   final VoidCallback? onHelpPressed;
@@ -239,7 +226,7 @@ class FindoraHeader extends StatelessWidget {
                                   ),
                                 ),
                                 TextSpan(
-                                  text: '  -  [Halloween Edition]',
+                                  text: '  -  [Kiroween Edition]',
                                   style: TextStyle(
                                     color: FindoraColors.orangeSoft,
                                     fontSize: 17,
@@ -313,14 +300,8 @@ class FindoraHeader extends StatelessWidget {
                           ),
                           onSelected: (action) {
                             switch (action) {
-                              case _ToolMenuAction.locations:
-                                onLocationsPressed?.call();
-                              case _ToolMenuAction.failures:
-                                onFailuresPressed?.call();
                               case _ToolMenuAction.indexSettings:
                                 onIndexSettingsPressed?.call();
-                              case _ToolMenuAction.fileCategories:
-                                onFileCategoriesPressed?.call();
                               case _ToolMenuAction.cloudAiSettings:
                                 onCloudAiSettingsPressed?.call();
                               case _ToolMenuAction.reindex:
@@ -330,22 +311,6 @@ class FindoraHeader extends StatelessWidget {
                           itemBuilder: (BuildContext context) =>
                               <PopupMenuEntry<_ToolMenuAction>>[
                                 PopupMenuItem<_ToolMenuAction>(
-                                  key: const Key('tools-locations-control'),
-                                  value: _ToolMenuAction.locations,
-                                  child: const _ToolMenuEntry(
-                                    icon: Icons.folder_open_rounded,
-                                    label: 'Locations',
-                                  ),
-                                ),
-                                PopupMenuItem<_ToolMenuAction>(
-                                  key: const Key('tools-failures-control'),
-                                  value: _ToolMenuAction.failures,
-                                  child: const _ToolMenuEntry(
-                                    icon: Icons.warning_amber_rounded,
-                                    label: 'Failures',
-                                  ),
-                                ),
-                                PopupMenuItem<_ToolMenuAction>(
                                   key: const Key(
                                     'tools-index-settings-control',
                                   ),
@@ -353,16 +318,6 @@ class FindoraHeader extends StatelessWidget {
                                   child: const _ToolMenuEntry(
                                     icon: Icons.tune_rounded,
                                     label: 'Index settings',
-                                  ),
-                                ),
-                                PopupMenuItem<_ToolMenuAction>(
-                                  key: const Key(
-                                    'tools-file-categories-control',
-                                  ),
-                                  value: _ToolMenuAction.fileCategories,
-                                  child: const _ToolMenuEntry(
-                                    icon: Icons.category_rounded,
-                                    label: 'File categories',
                                   ),
                                 ),
                                 PopupMenuItem<_ToolMenuAction>(
